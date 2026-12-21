@@ -1,0 +1,229 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, MapPin, MapPinOff, Search, Users } from "lucide-react";
+import { fetchFarmerCountsByVillage } from "@/lib/fieldApi";
+import { t, type Lang } from "@/lib/i18n";
+import { loadCachedDirectory } from "@/lib/offlineCache";
+import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
+import { VillageDataModal } from "@/components/field/VillageDataModal";
+import type { VillageBeat } from "@/types/database";
+
+interface MyBeatTabProps {
+  companyId: string;
+  empId: string;
+  assignedVillages: VillageBeat[];
+  loading: boolean;
+  lang: Lang;
+  onStartSurveyInVillage: (villageId: string) => void;
+}
+
+export function MyBeatTab({
+  companyId,
+  empId,
+  assignedVillages,
+  loading,
+  lang,
+  onStartSurveyInVillage,
+}: MyBeatTabProps) {
+  const [farmerCounts, setFarmerCounts] = useState<Record<string, number>>({});
+  const [countsLoading, setCountsLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedVillage, setSelectedVillage] = useState<VillageBeat | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+    const ids = assignedVillages.map((v) => v.id);
+    if (ids.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const dir = loadCachedDirectory(companyId, empId);
+        const map: Record<string, number> = {};
+        for (const f of dir?.farmers ?? []) {
+          if (f.village_id && ids.includes(f.village_id)) {
+            map[f.village_id] = (map[f.village_id] ?? 0) + 1;
+          }
+        }
+        setFarmerCounts(map);
+        setCountsLoading(false);
+        return;
+      }
+
+      setCountsLoading(true);
+      fetchFarmerCountsByVillage(companyId, ids)
+        .then((map) => {
+          if (active) setFarmerCounts(map);
+        })
+        .catch(() => {
+          const dir = loadCachedDirectory(companyId, empId);
+          const map: Record<string, number> = {};
+          for (const f of dir?.farmers ?? []) {
+            if (f.village_id && ids.includes(f.village_id)) {
+              map[f.village_id] = (map[f.village_id] ?? 0) + 1;
+            }
+          }
+          if (active) setFarmerCounts(map);
+        })
+        .finally(() => {
+          if (active) setCountsLoading(false);
+        });
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [companyId, empId, assignedVillages]);
+
+  const sortedAndFiltered = useMemo(() => {
+    const sorted = sortVillagesAlphabetically(assignedVillages);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sorted;
+    return sorted.filter(
+      (v) =>
+        (v.village_name ?? "").toLowerCase().includes(q) ||
+        (v.district ?? "").toLowerCase().includes(q) ||
+        (v.taluka ?? "").toLowerCase().includes(q)
+    );
+  }, [assignedVillages, searchQuery]);
+
+  const totalFarmers = Object.values(farmerCounts).reduce(
+    (sum, n) => sum + n,
+    0
+  );
+
+  return (
+    <div className="space-y-3.5 pb-6">
+      {/* Header Summary Card + Search */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+        <h2 className="text-base font-bold text-slate-900">
+          {t(lang, "myBeatTitle")}
+        </h2>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {t(lang, "myBeatSubtitle")}
+        </p>
+
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <div className="rounded-xl bg-emerald-50 px-3 py-2.5">
+            <p className="text-[11px] font-medium text-emerald-800">
+              {t(lang, "totalAssigned")}
+            </p>
+            <p className="mt-0.5 text-xl font-extrabold text-emerald-950">
+              {loading ? "…" : assignedVillages.length}
+            </p>
+          </div>
+          <div className="rounded-xl bg-sky-50 px-3 py-2.5">
+            <p className="text-[11px] font-medium text-sky-800">
+              {t(lang, "totalFarmersInBeat")}
+            </p>
+            <p className="mt-0.5 text-xl font-extrabold text-sky-950">
+              {loading || countsLoading ? "…" : totalFarmers}
+            </p>
+          </div>
+        </div>
+
+        {/* Search Input */}
+        <div className="relative mt-3">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t(lang, "searchVillagePlaceholder")}
+            className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-600 focus:bg-white"
+          />
+        </div>
+      </section>
+
+      {loading ? (
+        <div className="space-y-2.5">
+          <div className="h-20 animate-pulse rounded-2xl bg-white" />
+          <div className="h-20 animate-pulse rounded-2xl bg-white" />
+        </div>
+      ) : sortedAndFiltered.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+          {t(lang, "noBeatVillages")}
+        </section>
+      ) : (
+        <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+          <ul className="divide-y divide-slate-100">
+            {sortedAndFiltered.map((village) => {
+              const count = farmerCounts[village.id] ?? 0;
+              const hasCoords =
+                typeof village.lat === "number" &&
+                typeof village.lng === "number" &&
+                (village.lat !== 0 || village.lng !== 0);
+
+              return (
+                <li
+                  key={village.id}
+                  className="flex items-center justify-between gap-2.5 px-3.5 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {village.village_name}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {village.district}
+                      {village.taluka ? ` • ${village.taluka}` : ""}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                        <Users className="h-3 w-3" />
+                        {countsLoading ? "…" : count} {t(lang, "farmersCount")}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          hasCoords
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {hasCoords ? (
+                          <MapPin className="h-2.5 w-2.5" />
+                        ) : (
+                          <MapPinOff className="h-2.5 w-2.5" />
+                        )}
+                        {hasCoords
+                          ? t(lang, "gpsReady")
+                          : t(lang, "noGpsCoords")}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVillage(village)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-100 active:scale-95"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    <span>{t(lang, "dataBtn")}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {selectedVillage && (
+        <VillageDataModal
+          companyId={companyId}
+          empId={empId}
+          village={selectedVillage}
+          lang={lang}
+          onClose={() => setSelectedVillage(null)}
+          onLogVisit={(villageId) => {
+            setSelectedVillage(null);
+            onStartSurveyInVillage(villageId);
+          }}
+        />
+      )}
+    </div>
+  );
+}

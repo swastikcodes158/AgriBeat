@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+  --color-brand-950: #022c22;
+  --color-brand-900: #064e3b;
+  --color-brand-800: #065f46;
+  --color-brand-700: #047857;
+  --color-brand-600: #059669;
+  --color-brand-100: #d1fae5;
+  --color-brand-50: #ecfdf5;
+  --color-harvest-500: #d97706;
+  --color-harvest-100: #fef3c7;
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent mobile browsers from auto-zooming on focused form inputs */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.agri-grid-bg {
+  background-color: #f4f7f5;
+  background-image:
+    radial-gradient(at 15% 10%, rgba(16, 185, 129, 0.14) 0px, transparent 48%),
+    radial-gradient(at 85% 90%, rgba(217, 119, 6, 0.1) 0px, transparent 48%),
+    linear-gradient(rgba(6, 78, 59, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 78, 59, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+}

@@ -1,0 +1,414 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Info } from "lucide-react";
+import { AuthGuard } from "@/components/AuthGuard";
+import { PasswordModal } from "@/components/PasswordModal";
+import { BottomNav, type FieldTab } from "@/components/field/BottomNav";
+import { DashboardTab } from "@/components/field/DashboardTab";
+import { FieldHeader } from "@/components/field/FieldHeader";
+import { LeaderboardTab } from "@/components/field/LeaderboardTab";
+import { MyBeatTab } from "@/components/field/MyBeatTab";
+import { NewSurveyTab } from "@/components/field/NewSurveyTab";
+import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
+import {
+  SurveyToast,
+  type ToastPayload,
+} from "@/components/field/SurveyToast";
+import {
+  fetchAllActiveFormFields,
+  fetchAllFarmersForCache,
+  fetchAllRetailersForCache,
+  fetchFieldVillages,
+} from "@/lib/fieldApi";
+import { LANG_STORAGE_KEY } from "@/lib/fieldConstants";
+import type { Lang } from "@/lib/i18n";
+import {
+  loadCachedDirectory,
+  saveCachedDirectory,
+} from "@/lib/offlineCache";
+import {
+  flushPendingQueue,
+  getPendingCountForEmployee,
+} from "@/lib/syncQueue";
+import type { Company, Employee, FormField, VillageBeat } from "@/types/database";
+
+function FieldAppContent({
+  employee,
+  company,
+  rpcWarning,
+  onLogout,
+}: {
+  employee: Employee;
+  company: Company;
+  rpcWarning?: string;
+  onLogout: () => void;
+}) {
+  const [lang, setLang] = useState<Lang>("en");
+  const [activeTab, setActiveTab] = useState<FieldTab>("dashboard");
+  const [dashboardRefreshToken, setDashboardRefreshToken] = useState(0);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+
+  // Network & Offline Sync Queue state
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [pendingCount, setPendingCount] = useState<number>(0);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+
+  // Live points state synced with DB trigger
+  const [totalPoints, setTotalPoints] = useState<number>(
+    Number(employee.total_points ?? 0)
+  );
+  const [pointsPulse, setPointsPulse] = useState(false);
+
+  // Beat villages & cached form_fields
+  const [assignedVillages, setAssignedVillages] = useState<VillageBeat[]>([]);
+  const [allMpsrVillages, setAllMpsrVillages] = useState<VillageBeat[]>([]);
+  const [cachedFieldsByActivity, setCachedFieldsByActivity] = useState<
+    Record<string, FormField[]>
+  >({});
+  const [villagesLoading, setVillagesLoading] = useState(true);
+  const [showAllMpsr, setShowAllMpsr] = useState(false);
+  const [selectedVillageId, setSelectedVillageId] = useState("");
+
+  // Toast feedback
+  const [toast, setToast] = useState<ToastPayload | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const handleShowToast = useCallback((payload: ToastPayload) => {
+    setToast(payload);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 5000);
+  }, []);
+
+  const handlePointsUpdated = useCallback((points: number, increased: boolean) => {
+    setTotalPoints(points);
+    if (increased) {
+      setPointsPulse(true);
+      window.setTimeout(() => setPointsPulse(false), 900);
+    }
+  }, []);
+
+  const refreshPendingCount = useCallback(() => {
+    setPendingCount(getPendingCountForEmployee(company.id, employee.id));
+  }, [company.id, employee.id]);
+
+  const triggerQueueSync = useCallback(async () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    const count = getPendingCountForEmployee(company.id, employee.id);
+    if (count === 0) {
+      setPendingCount(0);
+      return;
+    }
+
+    setSyncing(true);
+    setLastSyncError(null);
+    const result = await flushPendingQueue(company.id, employee.id);
+    setSyncing(false);
+    setPendingCount(result.remaining);
+
+    if (result.lastError && result.remaining > 0) {
+      setLastSyncError(result.lastError);
+    }
+
+    if (result.synced > 0) {
+      setDashboardRefreshToken((n) => n + 1);
+      if (typeof result.latestPoints === "number") {
+        handlePointsUpdated(
+          result.latestPoints,
+          result.pointsAwardedCount > 0
+        );
+      }
+      handleShowToast({
+        kind: "synced",
+        gpsVerified: false,
+        distanceKm: null,
+        gpsReason: "",
+        syncedCount: result.synced,
+      });
+    }
+  }, [company.id, employee.id, handlePointsUpdated, handleShowToast]);
+
+  // Hydrate language, online status, pending count & online/offline event listeners
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+        if (saved === "hi" || saved === "en") setLang(saved);
+      } catch {
+        // ignore
+      }
+      const onlineNow = navigator.onLine;
+      setIsOnline(onlineNow);
+      refreshPendingCount();
+      if (onlineNow) {
+        void triggerQueueSync();
+      }
+    }, 0);
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void triggerQueueSync();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        void triggerQueueSync();
+      }
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshPendingCount, triggerQueueSync]);
+
+  // Hydrate offline cache immediately, then refresh full directory when online
+  useEffect(() => {
+    let active = true;
+    const cached = loadCachedDirectory(company.id, employee.id);
+
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+
+      if (cached) {
+        setAssignedVillages(cached.assignedVillages);
+        setAllMpsrVillages(cached.allMpsrVillages);
+        setCachedFieldsByActivity(cached.formFieldsByActivity);
+        if (
+          cached.assignedVillages.length === 0 &&
+          cached.allMpsrVillages.length > 0
+        ) {
+          setShowAllMpsr(true);
+        }
+        setVillagesLoading(false);
+      }
+
+      if (!navigator.onLine) {
+        setVillagesLoading(false);
+        return;
+      }
+
+      Promise.all([
+        fetchFieldVillages(company.id, employee.id),
+        fetchFieldVillages(company.id),
+        fetchAllFarmersForCache(company.id).catch(() => cached?.farmers ?? []),
+        fetchAllRetailersForCache(company.id).catch(
+          () => cached?.retailers ?? []
+        ),
+        fetchAllActiveFormFields(company.id).catch(
+          () => cached?.formFieldsByActivity ?? {}
+        ),
+      ])
+        .then(([assigned, all, farmers, retailers, formFieldsByActivity]) => {
+          if (!active) return;
+          setAssignedVillages(assigned);
+          setAllMpsrVillages(all);
+          setCachedFieldsByActivity(formFieldsByActivity);
+          if (assigned.length === 0 && all.length > 0) {
+            setShowAllMpsr(true);
+          }
+
+          saveCachedDirectory({
+            companyId: company.id,
+            empId: employee.id,
+            updatedAt: new Date().toISOString(),
+            assignedVillages: assigned,
+            allMpsrVillages: all,
+            farmers,
+            retailers,
+            formFieldsByActivity,
+          });
+        })
+        .catch(() => {
+          // Keep cached state if network fails
+        })
+        .finally(() => {
+          if (active) setVillagesLoading(false);
+        });
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [company.id, employee.id]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleChangeLang(next: Lang) {
+    setLang(next);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleStartSurveyInVillage(villageId: string) {
+    setShowAllMpsr(false);
+    setSelectedVillageId(villageId);
+    setActiveTab("survey");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f0f4f1] pb-[74px]">
+      <FieldHeader
+        employee={employee}
+        totalPoints={totalPoints}
+        pointsPulse={pointsPulse}
+        lang={lang}
+        onChangeLang={handleChangeLang}
+        onChangePassword={() => setShowPasswordModal(true)}
+        onLogout={onLogout}
+      />
+
+      <SurveyToast
+        toast={toast}
+        lang={lang}
+        onDismiss={() => setToast(null)}
+      />
+
+      <main className="mx-auto max-w-[430px] px-3.5 pt-3.5">
+        <OfflineSyncBanner
+          isOnline={isOnline}
+          pendingCount={pendingCount}
+          syncing={syncing}
+          lastSyncError={lastSyncError}
+          lang={lang}
+          onSyncNow={() => void triggerQueueSync()}
+        />
+
+        {rpcWarning && (
+          <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <span>{rpcWarning}</span>
+          </div>
+        )}
+
+        {/* Default landing tab: Personal Employee Dashboard */}
+        {activeTab === "dashboard" && (
+          <DashboardTab
+            employee={employee}
+            company={company}
+            assignedVillages={assignedVillages}
+            villagesLoading={villagesLoading}
+            totalPoints={totalPoints}
+            refreshToken={dashboardRefreshToken}
+            isOnline={isOnline}
+            lang={lang}
+            onStartNewSurvey={() => {
+              setActiveTab("survey");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            onStartSurveyInVillage={handleStartSurveyInVillage}
+          />
+        )}
+
+        {/* Keep New Survey mounted to preserve in-progress entries across tabs */}
+        <div className={activeTab === "survey" ? "block" : "hidden"}>
+          <NewSurveyTab
+            employee={employee}
+            company={company}
+            assignedVillages={assignedVillages}
+            allMpsrVillages={allMpsrVillages}
+            villagesLoading={villagesLoading}
+            selectedVillageId={selectedVillageId}
+            showAllMpsr={showAllMpsr}
+            currentPoints={totalPoints}
+            isOnline={isOnline}
+            cachedFieldsByActivity={cachedFieldsByActivity}
+            lang={lang}
+            onSelectVillage={setSelectedVillageId}
+            onToggleAllMpsr={(next) => {
+              setShowAllMpsr(next);
+              const targetList = next ? allMpsrVillages : assignedVillages;
+              if (
+                selectedVillageId &&
+                !targetList.some((v) => v.id === selectedVillageId)
+              ) {
+                setSelectedVillageId("");
+              }
+            }}
+            onPointsUpdated={handlePointsUpdated}
+            onPendingChanged={refreshPendingCount}
+            onSurveySubmitted={() => setDashboardRefreshToken((n) => n + 1)}
+            onToast={handleShowToast}
+          />
+        </div>
+
+        {activeTab === "beat" && (
+          <MyBeatTab
+            companyId={company.id}
+            empId={employee.id}
+            assignedVillages={assignedVillages}
+            loading={villagesLoading}
+            lang={lang}
+            onStartSurveyInVillage={handleStartSurveyInVillage}
+          />
+        )}
+
+        {activeTab === "leaderboard" && (
+          <LeaderboardTab
+            companyId={company.id}
+            currentEmpId={employee.id}
+            currentPoints={totalPoints}
+            lang={lang}
+          />
+        )}
+      </main>
+
+      <BottomNav
+        activeTab={activeTab}
+        lang={lang}
+        onChangeTab={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+
+      {showPasswordModal && (
+        <PasswordModal
+          mode="self_change"
+          employee={employee}
+          onClose={() => setShowPasswordModal(false)}
+          onSuccess={() =>
+            handleShowToast({
+              kind: "saved",
+              gpsVerified: true,
+              distanceKm: null,
+              gpsReason: "",
+            })
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+export default function FieldPage() {
+  return (
+    <AuthGuard>
+      {(ctx) => <FieldAppContent {...ctx} />}
+    </AuthGuard>
+  );
+}

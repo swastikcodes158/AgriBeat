@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AgriBeat">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#15803d"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="184" fill="#ffffff" fill-opacity="0.08"/>
+  <!-- Stem -->
+  <path d="M256 382 L256 206" stroke="#ffffff" stroke-width="28" stroke-linecap="round"/>
+  <!-- Left leaf -->
+  <path d="M256 292 C192 292 142 252 142 186 C206 186 256 226 256 292 Z" fill="#86efac"/>
+  <!-- Right leaf -->
+  <path d="M256 252 C256 186 306 146 370 146 C370 212 320 252 256 252 Z" fill="#ffffff"/>
+  <!-- Soil base / pulse line -->
+  <path d="M168 386 L218 386 L236 360 L272 406 L292 386 L344 386" fill="none" stroke="#fbbf24" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
