@@ -15,6 +15,7 @@ import {
   TrendingUp,
   UserPlus,
 } from "lucide-react";
+import { OdometerNumber } from "@/components/OdometerNumber";
 import type {
   ComputedAdminAnalytics,
   CountBarItem,
@@ -126,7 +127,7 @@ export function AnalyticsOverviewTab({
                 1. Total Surveys Logged
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.totalSurveys.toLocaleString("en-IN")}
+                <OdometerNumber value={kpis.totalSurveys} />
               </p>
             </div>
             <div className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
@@ -162,7 +163,10 @@ export function AnalyticsOverviewTab({
                 2. Surveyed Acreage vs LG Share
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.totalAcres.toLocaleString("en-IN")}{" "}
+                <OdometerNumber
+                  value={kpis.totalAcres}
+                  decimals={kpis.totalAcres % 1 !== 0 ? 1 : 0}
+                />{" "}
                 <span className="text-sm font-semibold text-slate-500">ac</span>
               </p>
             </div>
@@ -173,7 +177,11 @@ export function AnalyticsOverviewTab({
           <div className="mt-3 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-600">
-                Est. LG Share: <strong>{kpis.lgAcreSharePct}%</strong> ({kpis.lgUserAcres.toLocaleString("en-IN")} ac)
+                Est. LG Share:{" "}
+                <strong>
+                  <OdometerNumber value={kpis.lgAcreSharePct} suffix="%" />
+                </strong>{" "}
+                ({kpis.lgUserAcres.toLocaleString("en-IN")} ac)
               </span>
               <span className="font-bold text-emerald-700">Target: 50%</span>
             </div>
@@ -194,7 +202,7 @@ export function AnalyticsOverviewTab({
                 3. KH26 Actual vs KH27 Planned
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.kh27PlannedPkts.toLocaleString("en-IN")}{" "}
+                <OdometerNumber value={kpis.kh27PlannedPkts} />{" "}
                 <span className="text-sm font-semibold text-slate-500">pkts</span>
               </p>
             </div>
@@ -233,7 +241,7 @@ export function AnalyticsOverviewTab({
                 4. New Farmer Conversions
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.zeroToBuyerConverts.toLocaleString("en-IN")}
+                <OdometerNumber value={kpis.zeroToBuyerConverts} />
               </p>
             </div>
             <div className="rounded-xl bg-amber-50 p-2 text-amber-700">
@@ -255,7 +263,7 @@ export function AnalyticsOverviewTab({
                 5. Retailer Bag Commitments
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.retailersCoveredCount.toLocaleString("en-IN")}
+                <OdometerNumber value={kpis.retailersCoveredCount} />
               </p>
             </div>
             <div className="rounded-xl bg-sky-50 p-2 text-sky-700">
@@ -279,7 +287,7 @@ export function AnalyticsOverviewTab({
                 6. Field Data Trust &amp; Coverage
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                {kpis.gpsVerifiedPct}%{" "}
+                <OdometerNumber value={kpis.gpsVerifiedPct} suffix="%" />{" "}
                 <span className="text-sm font-semibold text-emerald-700">GPS</span>
               </p>
             </div>

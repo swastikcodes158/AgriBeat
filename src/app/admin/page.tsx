@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
+  Database,
+  FileSpreadsheet,
   GitBranch,
   Info,
   KeyRound,
@@ -21,7 +23,9 @@ import { AuthGuard } from "@/components/AuthGuard";
 import { PasswordModal } from "@/components/PasswordModal";
 import { AdminFilterBar } from "@/components/admin/AdminFilterBar";
 import { AnalyticsOverviewTab } from "@/components/admin/AnalyticsOverviewTab";
+import { DirectoryExportTab } from "@/components/admin/DirectoryExportTab";
 import { EmployeeAccessTab } from "@/components/admin/EmployeeAccessTab";
+import { ExcelExportModal } from "@/components/admin/ExcelExportModal";
 import { FormBuilderTab } from "@/components/admin/FormBuilderTab";
 import { ManageHierarchyModal } from "@/components/admin/ManageHierarchyModal";
 import { TeamHierarchyTab } from "@/components/admin/TeamHierarchyTab";
@@ -32,7 +36,7 @@ import { MPSR_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
 import { isZonalHeadDesignation } from "@/lib/routing";
 import type { Company, Employee } from "@/types/database";
 
-type AdminTab = "analytics" | "access" | "hierarchy" | "form_builder";
+type AdminTab = "analytics" | "directory" | "access" | "hierarchy" | "form_builder";
 
 function AdminDashboardContent({
   employee,
@@ -68,7 +72,38 @@ function AdminDashboardContent({
   const [resetPasswordEmployee, setResetPasswordEmployee] =
     useState<Employee | null>(null);
   const [showSelfPasswordModal, setShowSelfPasswordModal] = useState(false);
+  const [showExcelModal, setShowExcelModal] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+
+  // Sliding pill measurement for /admin top nav tabs
+  const tabsRowRef = useRef<HTMLDivElement | null>(null);
+  const tabBtnRefs = useRef<Partial<Record<AdminTab, HTMLButtonElement | null>>>({});
+  const [pillRect, setPillRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const updatePill = () => {
+      const btn = tabBtnRefs.current[activeTab];
+      const container = tabsRowRef.current;
+      if (!btn || !container) return;
+      setPillRect({
+        left: btn.offsetLeft,
+        top: btn.offsetTop,
+        width: btn.offsetWidth,
+        height: btn.offsetHeight,
+      });
+    };
+    const timer = window.setTimeout(updatePill, 0);
+    window.addEventListener("resize", updatePill);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", updatePill);
+    };
+  }, [activeTab, isZonalHead]);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -174,7 +209,15 @@ function AdminDashboardContent({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowExcelModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-extrabold text-emerald-950 shadow-sm ring-1 ring-emerald-300 transition hover:bg-emerald-400"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>Export Corporate Excel (.xlsx)</span>
+            </button>
             {!isZonalHead && (
               <Link
                 href="/field"
@@ -213,13 +256,32 @@ function AdminDashboardContent({
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-7xl gap-1 px-4 sm:px-6">
+        {/* Navigation Tabs with Tap Pill Glide (no right-edge clipping, single floating pill) */}
+        <div
+          ref={tabsRowRef}
+          className="no-scrollbar relative mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 sm:px-6 md:flex-wrap"
+        >
+          {pillRect && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-0 rounded-xl bg-white/15 ring-1 ring-white/25 transition-all duration-[250ms] ease-out will-change-transform"
+              style={{
+                width: `${pillRect.width}px`,
+                height: `${pillRect.height}px`,
+                transform: `translate3d(${pillRect.left}px, ${pillRect.top}px, 0)`,
+              }}
+            />
+          )}
           {[
             {
               id: "analytics" as AdminTab,
               label: "Executive Analytics",
               icon: BarChart3,
+            },
+            {
+              id: "directory" as AdminTab,
+              label: "Directory & Export",
+              icon: Database,
             },
             {
               id: "access" as AdminTab,
@@ -235,7 +297,7 @@ function AdminDashboardContent({
               ? [
                   {
                     id: "form_builder" as AdminTab,
-                    label: "Custom Form Builder",
+                    label: "Form Builder",
                     icon: ListChecks,
                   },
                 ]
@@ -246,15 +308,25 @@ function AdminDashboardContent({
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabBtnRefs.current[tab.id] = el;
+                }}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold transition sm:text-sm ${
+                onClick={(e) => {
+                  setActiveTab(tab.id);
+                  e.currentTarget.scrollIntoView({
+                    behavior: "smooth",
+                    inline: "nearest",
+                    block: "nearest",
+                  });
+                }}
+                className={`relative z-10 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition-colors duration-200 sm:text-sm ${
                   active
-                    ? "border-amber-400 text-white"
-                    : "border-transparent text-emerald-100/80 hover:text-white"
+                    ? "text-white"
+                    : "text-emerald-100/80 hover:text-white"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -311,6 +383,14 @@ function AdminDashboardContent({
               loading={loading}
             />
           </>
+        ) : activeTab === "directory" ? (
+          <DirectoryExportTab
+            farmers={dataset?.farmers ?? []}
+            retailers={dataset?.retailers ?? []}
+            villages={dataset?.villages ?? []}
+            loading={loading}
+            onOpenExcelExport={() => setShowExcelModal(true)}
+          />
         ) : activeTab === "access" ? (
           <EmployeeAccessTab
             employees={scopedEmployees}
@@ -387,6 +467,20 @@ function AdminDashboardContent({
           employee={employee}
           onClose={() => setShowSelfPasswordModal(false)}
           onSuccess={(message) => setBannerNotice(message)}
+        />
+      )}
+
+      {showExcelModal && (
+        <ExcelExportModal
+          companyId={company.id}
+          companyCode={company.code}
+          regionName={employee.region_name}
+          selectedDistrict={selectedDistrict}
+          dateFilter={dateFilter}
+          scopedEmployeeIds={
+            isZonalHead ? null : new Set(scopedEmployees.map((e) => e.id))
+          }
+          onClose={() => setShowExcelModal(false)}
         />
       )}
     </div>

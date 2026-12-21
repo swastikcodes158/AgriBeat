@@ -79,6 +79,8 @@ export type Farmer = {
   user_status: string | null;
   kh26_pkts: number | null;
   kh27_planned_pkts: number | null;
+  survey_count?: number | null;
+  last_visited_at?: string | null;
 };
 
 export type Retailer = {
@@ -89,6 +91,8 @@ export type Retailer = {
   place: string | null;
   village_id: string | null;
   kh27_sales_plan: string | number | null;
+  survey_count?: number | null;
+  last_visited_at?: string | null;
 };
 
 export type FarmerSegment =

@@ -46,7 +46,7 @@ export async function fetchFarmersForVillage(
   const { data, error } = await supabase
     .from("farmers")
     .select(
-      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
     )
     .eq("company_id", companyId)
     .eq("village_id", villageId)
@@ -91,7 +91,7 @@ export async function scanFarmerByMobile(
   const { data, error } = await supabase
     .from("farmers")
     .select(
-      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
     )
     .eq("company_id", companyId)
     .eq("mobile", mobile)
@@ -111,7 +111,7 @@ export async function scanRetailerByMobile(
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("retailers")
-    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan")
+    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
     .eq("company_id", companyId)
     .eq("mobile", mobile)
     .maybeSingle();
@@ -196,7 +196,7 @@ export async function upsertFarmerRecord(input: SaveFarmerInput): Promise<Farmer
       })
       .eq("id", input.existingId)
       .select(
-        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
       )
       .single();
 
@@ -219,7 +219,7 @@ export async function upsertFarmerRecord(input: SaveFarmerInput): Promise<Farmer
       kh27_planned_pkts: input.kh27PlannedPkts,
     })
     .select(
-      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
     )
     .single();
 
@@ -254,7 +254,7 @@ export async function upsertRetailerRecord(
         kh27_sales_plan: input.kh27SalesPlan,
       })
       .eq("id", input.existingId)
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan")
+      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
       .single();
 
     if (error) {
@@ -273,7 +273,7 @@ export async function upsertRetailerRecord(
       village_id: input.villageId,
       kh27_sales_plan: input.kh27SalesPlan,
     })
-    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan")
+    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
     .single();
 
   if (error) {
@@ -294,7 +294,7 @@ export async function fetchAllFarmersForCache(
     const { data, error } = await supabase
       .from("farmers")
       .select(
-        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
       )
       .eq("company_id", companyId)
       .range(offset, offset + pageSize - 1);
@@ -322,7 +322,7 @@ export async function fetchAllRetailersForCache(
   for (let offset = 0; offset < maxRows; offset += pageSize) {
     const { data, error } = await supabase
       .from("retailers")
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan")
+      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
       .eq("company_id", companyId)
       .range(offset, offset + pageSize - 1);
 
@@ -460,7 +460,7 @@ export async function fetchEmployeeDashboardData(
     const { data: fData } = await supabase
       .from("farmers")
       .select(
-        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
       )
       .in("id", farmerIds.slice(0, 500));
     for (const f of (fData ?? []) as Farmer[]) {
@@ -472,7 +472,7 @@ export async function fetchEmployeeDashboardData(
   if (retailerIds.length > 0) {
     const { data: rData } = await supabase
       .from("retailers")
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan")
+      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
       .in("id", retailerIds.slice(0, 200));
     for (const r of (rData ?? []) as Retailer[]) {
       retailerMap.set(r.id, r);

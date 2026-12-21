@@ -11,6 +11,7 @@ import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
 import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
+import { SurveyConfirmOverlay } from "@/components/field/SurveyConfirmOverlay";
 import {
   SurveyToast,
   type ToastPayload,
@@ -71,11 +72,24 @@ function FieldAppContent({
   const [showAllMpsr, setShowAllMpsr] = useState(false);
   const [selectedVillageId, setSelectedVillageId] = useState("");
 
-  // Toast feedback
+  // Toast & Checkmark Draw overlay feedback
   const [toast, setToast] = useState<ToastPayload | null>(null);
+  const [confirmOverlay, setConfirmOverlay] = useState<ToastPayload | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const overlayTimerRef = useRef<number | null>(null);
 
   const handleShowToast = useCallback((payload: ToastPayload) => {
+    // Show celebratory Checkmark Draw overlay (~1.8s) for survey submissions
+    if (payload.kind !== "synced") {
+      setConfirmOverlay(payload);
+      if (overlayTimerRef.current) {
+        window.clearTimeout(overlayTimerRef.current);
+      }
+      overlayTimerRef.current = window.setTimeout(() => {
+        setConfirmOverlay(null);
+      }, 1850);
+    }
+
     setToast(payload);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -251,6 +265,9 @@ function FieldAppContent({
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (overlayTimerRef.current) {
+        window.clearTimeout(overlayTimerRef.current);
+      }
     };
   }, []);
 
@@ -282,8 +299,14 @@ function FieldAppContent({
         onLogout={onLogout}
       />
 
+      <SurveyConfirmOverlay
+        payload={confirmOverlay}
+        lang={lang}
+        onDismiss={() => setConfirmOverlay(null)}
+      />
+
       <SurveyToast
-        toast={toast}
+        toast={confirmOverlay ? null : toast}
         lang={lang}
         onDismiss={() => setToast(null)}
       />

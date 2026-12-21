@@ -738,9 +738,11 @@ export function NewSurveyTab({
     };
 
     const queueOffline = () => {
+      const nowIso = new Date().toISOString();
       if (farmerPayload) {
         const finalIsUser =
           Boolean(farmerPayload.isLgUser) || farmerPayload.kh26Pkts > 0;
+        const prevCount = Number(existingFarmer?.survey_count ?? 0);
         upsertCachedFarmer(company.id, employee.id, {
           id: farmerPayload.existingId ?? `offline-${Date.now()}`,
           company_id: farmerPayload.companyId,
@@ -751,9 +753,12 @@ export function NewSurveyTab({
           user_status: finalIsUser ? "User Farmer" : "New Farmer",
           kh26_pkts: Math.max(0, farmerPayload.kh26Pkts),
           kh27_planned_pkts: farmerPayload.kh27PlannedPkts,
+          survey_count: prevCount + 1,
+          last_visited_at: nowIso,
         });
       }
       if (retailerPayload) {
+        const prevCount = Number(existingRetailer?.survey_count ?? 0);
         upsertCachedRetailer(company.id, employee.id, {
           id: retailerPayload.existingId ?? `offline-${Date.now()}`,
           company_id: retailerPayload.companyId,
@@ -762,6 +767,8 @@ export function NewSurveyTab({
           place: retailerPayload.place.trim() || null,
           village_id: retailerPayload.villageId,
           kh27_sales_plan: retailerPayload.kh27SalesPlan,
+          survey_count: prevCount + 1,
+          last_visited_at: nowIso,
         });
       }
 
@@ -795,6 +802,9 @@ export function NewSurveyTab({
       let farmerId: string | null = null;
       let retailerId: string | null = null;
 
+      let savedFarmerObj: Farmer | null = null;
+      let savedRetailerObj: Retailer | null = null;
+
       if (farmerPayload) {
         const cleanExistingId = farmerPayload.existingId?.startsWith("offline-")
           ? undefined
@@ -803,7 +813,7 @@ export function NewSurveyTab({
           ...farmerPayload,
           existingId: cleanExistingId,
         });
-        upsertCachedFarmer(company.id, employee.id, savedFarmer);
+        savedFarmerObj = savedFarmer;
         farmerId = savedFarmer.id;
       }
 
@@ -815,7 +825,7 @@ export function NewSurveyTab({
           ...retailerPayload,
           existingId: cleanExistingId,
         });
-        upsertCachedRetailer(company.id, employee.id, savedRetailer);
+        savedRetailerObj = savedRetailer;
         retailerId = savedRetailer.id;
       }
 
@@ -824,6 +834,29 @@ export function NewSurveyTab({
         farmerId,
         retailerId,
       });
+
+      // Immediately update local cache with incremented survey_count & last_visited_at
+      const nowIso = new Date().toISOString();
+      if (savedFarmerObj) {
+        const baseCount = Number(
+          savedFarmerObj.survey_count ?? existingFarmer?.survey_count ?? 0
+        );
+        upsertCachedFarmer(company.id, employee.id, {
+          ...savedFarmerObj,
+          survey_count: baseCount + 1,
+          last_visited_at: nowIso,
+        });
+      }
+      if (savedRetailerObj) {
+        const baseCount = Number(
+          savedRetailerObj.survey_count ?? existingRetailer?.survey_count ?? 0
+        );
+        upsertCachedRetailer(company.id, employee.id, {
+          ...savedRetailerObj,
+          survey_count: baseCount + 1,
+          last_visited_at: nowIso,
+        });
+      }
 
       let refreshedPoints = currentPoints;
       try {
@@ -926,6 +959,16 @@ export function NewSurveyTab({
               scanState={scanState}
               scanning={scanning}
               error={scanError}
+              surveyCount={
+                mode === "farmer"
+                  ? existingFarmer?.survey_count ?? 0
+                  : existingRetailer?.survey_count ?? 0
+              }
+              lastVisitedAt={
+                mode === "farmer"
+                  ? existingFarmer?.last_visited_at ?? null
+                  : existingRetailer?.last_visited_at ?? null
+              }
               lang={lang}
               onChangeMobile={handleMobileInputChange}
               onScan={() => void handleScan()}
@@ -1162,12 +1205,29 @@ export function NewSurveyTab({
         </section>
       ) : mode === "retailer" && scanState !== "idle" ? (
         <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
-          {/* Required 4 Retailer Survey Sub-Types */}
+          {/* Required 4 Retailer Survey Sub-Types with Tap Pill Glide */}
           <div>
             <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-emerald-800">
               {t(lang, "retailerSurveyTypeLabel")} *
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="relative grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100 p-1">
+              {(() => {
+                const idx = RETAILER_SURVEY_SUBTYPES.findIndex(
+                  (st) => st.value === retailerSubType
+                );
+                if (idx < 0) return null;
+                const col = idx % 2;
+                const row = Math.floor(idx / 2);
+                return (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1 top-1 h-[calc(50%-4px)] w-[calc(50%-4px)] rounded-lg bg-emerald-700 shadow-xs transition-transform duration-[250ms] ease-out will-change-transform"
+                    style={{
+                      transform: `translate3d(${col * 100}%, ${row * 100}%, 0)`,
+                    }}
+                  />
+                );
+              })()}
               {RETAILER_SURVEY_SUBTYPES.map((st) => {
                 const selected = retailerSubType === st.value;
                 return (
@@ -1179,10 +1239,10 @@ export function NewSurveyTab({
                       setCustomValues({});
                       setSubmitError(null);
                     }}
-                    className={`min-h-[44px] rounded-xl border px-3 py-2 text-center text-xs font-bold transition active:scale-[0.98] ${
+                    className={`relative z-10 min-h-[44px] rounded-lg px-3 py-2 text-center text-xs font-bold transition-colors duration-200 ${
                       selected
-                        ? "border-emerald-700 bg-emerald-700 text-white shadow-xs"
-                        : "border-slate-300 bg-slate-50 text-slate-800 hover:border-emerald-400"
+                        ? "text-white"
+                        : "text-slate-700 hover:text-slate-900"
                     }`}
                   >
                     {lang === "hi" ? st.labelHi : st.labelEn}

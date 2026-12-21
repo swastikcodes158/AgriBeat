@@ -1,10 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  GripVertical,
   ListChecks,
   Loader2,
   Plus,
@@ -13,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  batchUpdateFormFieldOrders,
   createFormField,
   deleteFormField,
   fetchAllFormFieldsForAdmin,
@@ -128,7 +140,7 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
       return;
     }
 
-    let optionsJson: Json | null = null;
+    let optionsJson: Json = [];
     if (OPTION_FIELD_TYPES.has(fieldType)) {
       const list = optionsText
         .split(",")
@@ -149,7 +161,7 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
         farmer_segment: farmerSegment,
         field_key: cleanKey,
         label_en: cleanLabelEn,
-        label_hi: labelHi.trim() || null,
+        label_hi: labelHi.trim() || cleanLabelEn,
         field_type: fieldType,
         options_json: optionsJson,
         is_required: isRequired,
@@ -202,6 +214,105 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
       setError(err instanceof Error ? err.message : "Failed to delete field.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  // Drag Lift reordering (pointer events for mouse + touch) + Up/Down fallback
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragFromIndex, setDragFromIndex] = useState<number>(-1);
+  const [dragOverIndex, setDragOverIndex] = useState<number>(-1);
+  const [dragOffsetY, setDragOffsetY] = useState<number>(0);
+  const [dragRowHeight, setDragRowHeight] = useState<number>(84);
+  const dragStartYRef = useRef<number>(0);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  async function commitReorder(fromIdx: number, toIdx: number) {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    if (fromIdx >= filteredFields.length || toIdx >= filteredFields.length) return;
+
+    const reorderedSubset = [...filteredFields];
+    const [moved] = reorderedSubset.splice(fromIdx, 1);
+    reorderedSubset.splice(toIdx, 0, moved);
+
+    // Assign sequential sort_order (1, 2, 3...) to the reordered visible list
+    const orderUpdates = reorderedSubset.map((f, idx) => ({
+      id: f.id,
+      sort_order: idx + 1,
+    }));
+    const newOrderMap = new Map(orderUpdates.map((u) => [u.id, u.sort_order]));
+
+    const previousFields = fields;
+    setFields((prev) =>
+      prev
+        .map((f) =>
+          newOrderMap.has(f.id)
+            ? { ...f, sort_order: newOrderMap.get(f.id)! }
+            : f
+        )
+        .sort((a, b) => {
+          const actCmp = a.activity_type.localeCompare(b.activity_type);
+          if (actCmp !== 0) return actCmp;
+          return a.sort_order - b.sort_order;
+        })
+    );
+
+    setSavingOrder(true);
+    setError(null);
+    try {
+      await batchUpdateFormFieldOrders(orderUpdates);
+      setNotice("Question order saved and synced to /field.");
+    } catch (err) {
+      setFields(previousFields);
+      setError(
+        err instanceof Error ? err.message : "Failed to save question order."
+      );
+    } finally {
+      setSavingOrder(false);
+    }
+  }
+
+  function handleDragPointerDown(
+    e: ReactPointerEvent<HTMLButtonElement>,
+    fieldId: string,
+    index: number
+  ) {
+    if (savingOrder) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const liEl = listRef.current?.children[index] as HTMLElement | undefined;
+    const measured = liEl ? liEl.getBoundingClientRect().height : 84;
+    setDragRowHeight(measured);
+    dragStartYRef.current = e.clientY;
+    setDraggingId(fieldId);
+    setDragFromIndex(index);
+    setDragOverIndex(index);
+    setDragOffsetY(0);
+  }
+
+  function handleDragPointerMove(e: ReactPointerEvent<HTMLButtonElement>) {
+    if (!draggingId || dragFromIndex < 0) return;
+    const deltaY = e.clientY - dragStartYRef.current;
+    setDragOffsetY(deltaY);
+    const indexDelta = Math.round(deltaY / Math.max(48, dragRowHeight));
+    const targetIdx = Math.max(
+      0,
+      Math.min(filteredFields.length - 1, dragFromIndex + indexDelta)
+    );
+    if (targetIdx !== dragOverIndex) {
+      setDragOverIndex(targetIdx);
+    }
+  }
+
+  function handleDragPointerEnd() {
+    if (!draggingId) return;
+    const from = dragFromIndex;
+    const to = dragOverIndex;
+    setDraggingId(null);
+    setDragFromIndex(-1);
+    setDragOverIndex(-1);
+    setDragOffsetY(0);
+    if (from !== to) {
+      void commitReorder(from, to);
     }
   }
 
@@ -475,17 +586,66 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
             No custom questions match these filters yet.
           </p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {filteredFields.map((field) => {
+          <ul ref={listRef} className="divide-y divide-slate-100">
+            {filteredFields.map((field, index) => {
               const segMeta = getFarmerSegmentMeta(field.farmer_segment);
               const busy = busyId === field.id;
+              const isDragging = draggingId === field.id;
+
+              // Compute smooth sibling shift while dragging
+              let translateY = 0;
+              if (isDragging) {
+                translateY = dragOffsetY;
+              } else if (draggingId && dragFromIndex >= 0 && dragOverIndex >= 0) {
+                const shift = dragRowHeight;
+                if (dragFromIndex < dragOverIndex && index > dragFromIndex && index <= dragOverIndex) {
+                  translateY = -shift;
+                } else if (
+                  dragFromIndex > dragOverIndex &&
+                  index >= dragOverIndex &&
+                  index < dragFromIndex
+                ) {
+                  translateY = shift;
+                }
+              }
+
               return (
                 <li
                   key={field.id}
-                  className={`flex flex-wrap items-start justify-between gap-3 p-4 transition ${
-                    field.is_active ? "bg-white" : "bg-slate-50/80 opacity-65"
+                  style={{
+                    transform:
+                      translateY !== 0
+                        ? `translate3d(0, ${translateY}px, 0)`
+                        : undefined,
+                  }}
+                  className={`relative flex items-start justify-between gap-2.5 p-4 transition-shadow ${
+                    isDragging
+                      ? "z-20 scale-[1.02] rounded-xl bg-white shadow-xl ring-2 ring-emerald-500"
+                      : draggingId
+                        ? "transition-transform duration-200 ease-out"
+                        : ""
+                  } ${
+                    !isDragging
+                      ? field.is_active
+                        ? "bg-white"
+                        : "bg-slate-50/80 opacity-65"
+                      : ""
                   }`}
                 >
+                  {/* Drag Lift handle (mouse + touch) */}
+                  <button
+                    type="button"
+                    aria-label={`Drag to reorder ${field.label_en}`}
+                    title="Drag to reorder"
+                    onPointerDown={(e) => handleDragPointerDown(e, field.id, index)}
+                    onPointerMove={handleDragPointerMove}
+                    onPointerUp={handleDragPointerEnd}
+                    onPointerCancel={handleDragPointerEnd}
+                    className="mt-0.5 flex h-8 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-emerald-700 active:cursor-grabbing"
+                  >
+                    <GripVertical className="h-4 w-4" />
+                  </button>
+
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
@@ -517,29 +677,55 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleToggle(field)}
-                      title={field.is_active ? "Deactivate" : "Activate"}
-                      className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40"
-                    >
-                      {field.is_active ? (
-                        <ToggleRight className="h-5 w-5 text-emerald-700" />
-                      ) : (
-                        <ToggleLeft className="h-5 w-5 text-slate-400" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDelete(field)}
-                      title="Delete question"
-                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
+                    {/* Up / Down fallback controls */}
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={savingOrder || index === 0}
+                        onClick={() => void commitReorder(index, index - 1)}
+                        title="Move up"
+                        aria-label={`Move ${field.label_en} up`}
+                        className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-emerald-700 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingOrder || index === filteredFields.length - 1}
+                        onClick={() => void commitReorder(index, index + 1)}
+                        title="Move down"
+                        aria-label={`Move ${field.label_en} down`}
+                        className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-emerald-700 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleToggle(field)}
+                        title={field.is_active ? "Deactivate" : "Activate"}
+                        className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        {field.is_active ? (
+                          <ToggleRight className="h-5 w-5 text-emerald-700" />
+                        ) : (
+                          <ToggleLeft className="h-5 w-5 text-slate-400" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDelete(field)}
+                        title="Delete question"
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </li>
               );

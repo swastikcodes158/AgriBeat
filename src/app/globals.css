@@ -38,3 +38,74 @@ body {
     linear-gradient(90deg, rgba(6, 78, 59, 0.03) 1px, transparent 1px);
   background-size: auto, auto, 32px 32px, 32px 32px;
 }
+
+/* Lightweight Checkmark Draw confirmation animations */
+@keyframes ab-circle-draw {
+  from {
+    stroke-dashoffset: 166;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ab-check-draw {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ab-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ab-circle-anim {
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: ab-circle-draw 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ab-check-anim {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: ab-check-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 260ms forwards;
+}
+
+.ab-pop-in {
+  animation: ab-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-circle-anim,
+  .ab-check-anim,
+  .ab-pop-in {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

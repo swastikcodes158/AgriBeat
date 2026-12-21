@@ -72,18 +72,28 @@ export function GroupMeetingCard({
 
   return (
     <div className="space-y-4">
-      {/* PRESA vs POSA Segmented Toggle */}
+      {/* PRESA vs POSA Segmented Toggle with Tap Pill Glide */}
       <div>
         <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700">
           {t(lang, "groupCampaignLabel")} *
         </span>
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+        <div className="relative grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+          {/* Gliding active background pill */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg shadow-xs transition-all duration-[250ms] ease-out will-change-transform ${
+              campaign === "PRESA" ? "bg-emerald-700" : "bg-amber-500"
+            }`}
+            style={{
+              transform: `translate3d(${campaign === "PRESA" ? "0%" : "100%"}, 0, 0)`,
+            }}
+          />
           <button
             type="button"
             onClick={() => onChangeCampaign("PRESA")}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition ${
+            className={`relative z-10 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition-colors duration-200 ${
               campaign === "PRESA"
-                ? "bg-emerald-700 text-white shadow-xs"
+                ? "text-white"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -93,9 +103,9 @@ export function GroupMeetingCard({
           <button
             type="button"
             onClick={() => onChangeCampaign("POSA")}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition ${
+            className={`relative z-10 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition-colors duration-200 ${
               campaign === "POSA"
-                ? "bg-amber-500 text-emerald-950 shadow-xs"
+                ? "text-emerald-950"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >

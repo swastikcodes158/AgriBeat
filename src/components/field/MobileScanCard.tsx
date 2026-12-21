@@ -2,7 +2,9 @@
 
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Loader2,
   Search,
   UserPlus,
@@ -10,6 +12,7 @@ import {
 } from "lucide-react";
 import { t, type Lang } from "@/lib/i18n";
 import { sanitizeDigits10 } from "@/lib/mobileValidation";
+import { formatDate } from "@/lib/routing";
 
 export type ScanState = "idle" | "found" | "new";
 
@@ -19,6 +22,8 @@ interface MobileScanCardProps {
   scanState: ScanState;
   scanning: boolean;
   error: string | null;
+  surveyCount?: number | null;
+  lastVisitedAt?: string | null;
   lang: Lang;
   onChangeMobile: (value: string) => void;
   onScan: () => void;
@@ -31,6 +36,8 @@ export function MobileScanCard({
   scanState,
   scanning,
   error,
+  surveyCount = null,
+  lastVisitedAt = null,
   lang,
   onChangeMobile,
   onScan,
@@ -121,17 +128,35 @@ export function MobileScanCard({
         </p>
       )}
 
-      {scanState === "found" && (
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-          <span>{foundText}</span>
-        </div>
-      )}
+      {scanState !== "idle" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {scanState === "found" ? (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              <span>{foundText}</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">
+              <UserPlus className="h-3.5 w-3.5 text-sky-600" />
+              <span>{newText}</span>
+            </div>
+          )}
 
-      {scanState === "new" && (
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">
-          <UserPlus className="h-3.5 w-3.5 text-sky-600" />
-          <span>{newText}</span>
+          <div className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-900">
+            <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
+            <span>
+              {t(lang, "totalSurveysLabel")}: {Number(surveyCount ?? 0)}
+            </span>
+          </div>
+
+          {lastVisitedAt && (
+            <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+              <Calendar className="h-3 w-3 text-slate-500" />
+              <span>
+                {t(lang, "lastVisitedLabel")}: {formatDate(lastVisitedAt)}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>

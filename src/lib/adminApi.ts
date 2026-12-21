@@ -103,7 +103,7 @@ export async function fetchAdminDataset(companyId: string): Promise<AdminDataset
         const { data, error } = await supabase
           .from("farmers")
           .select(
-            "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts"
+            "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
           )
           .eq("company_id", companyId)
           .range(from, to);
@@ -114,7 +114,7 @@ export async function fetchAdminDataset(companyId: string): Promise<AdminDataset
         const { data, error } = await supabase
           .from("retailers")
           .select(
-            "id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan"
+            "id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at"
           )
           .eq("company_id", companyId)
           .range(from, to);
@@ -291,9 +291,9 @@ export interface CreateFormFieldInput {
   farmer_segment: string;
   field_key: string;
   label_en: string;
-  label_hi: string | null;
+  label_hi?: string | null;
   field_type: string;
-  options_json: Json | null;
+  options_json?: Json | null;
   is_required: boolean;
   sort_order: number;
 }
@@ -302,17 +302,30 @@ export async function createFormField(
   input: CreateFormFieldInput
 ): Promise<FormField> {
   const supabase = getSupabaseClient();
+  const cleanLabelEn = input.label_en.trim();
+  const cleanKey =
+    input.field_key.trim() ||
+    cleanLabelEn
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 48);
+
+  const safeOptions: Json = Array.isArray(input.options_json)
+    ? input.options_json
+    : [];
+
   const { data, error } = await supabase
     .from("form_fields")
     .insert({
       company_id: input.company_id,
       activity_type: input.activity_type,
       farmer_segment: input.farmer_segment,
-      field_key: input.field_key.trim(),
-      label_en: input.label_en.trim(),
-      label_hi: input.label_hi?.trim() || null,
+      field_key: cleanKey,
+      label_en: cleanLabelEn,
+      label_hi: input.label_hi?.trim() || cleanLabelEn,
       field_type: input.field_type,
-      options_json: input.options_json,
+      options_json: safeOptions,
       is_required: input.is_required,
       sort_order: input.sort_order,
       is_active: true,
@@ -348,5 +361,24 @@ export async function deleteFormField(fieldId: string): Promise<void> {
     .eq("id", fieldId);
   if (error) {
     throw new Error(`Failed to delete field: ${error.message}`);
+  }
+}
+
+export async function batchUpdateFormFieldOrders(
+  updates: Array<{ id: string; sort_order: number }>
+): Promise<void> {
+  if (updates.length === 0) return;
+  const supabase = getSupabaseClient();
+  const results = await Promise.all(
+    updates.map((u) =>
+      supabase
+        .from("form_fields")
+        .update({ sort_order: u.sort_order })
+        .eq("id", u.id)
+    )
+  );
+  const failed = results.find((r) => r.error);
+  if (failed?.error) {
+    throw new Error(`Failed to save question order: ${failed.error.message}`);
   }
 }

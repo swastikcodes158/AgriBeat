@@ -1,0 +1,438 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  FileSpreadsheet,
+  Search,
+  Sprout,
+  Store,
+} from "lucide-react";
+import { formatDate, formatMobile } from "@/lib/routing";
+import type { Farmer, Retailer, VillageBeat } from "@/types/database";
+
+type DirectoryMode = "farmers" | "retailers";
+type SortDir = "desc" | "asc";
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: unknown[][]) {
+  const lines = [
+    headers.map(escapeCsvCell).join(","),
+    ...rows.map((row) => row.map(escapeCsvCell).join(",")),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+interface DirectoryExportTabProps {
+  farmers: Farmer[];
+  retailers: Retailer[];
+  villages: VillageBeat[];
+  loading: boolean;
+  onOpenExcelExport?: () => void;
+}
+
+export function DirectoryExportTab({
+  farmers,
+  retailers,
+  villages,
+  loading,
+  onOpenExcelExport,
+}: DirectoryExportTabProps) {
+  const [mode, setMode] = useState<DirectoryMode>("farmers");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const villageById = useMemo(
+    () => new Map(villages.map((v) => [v.id, v])),
+    [villages]
+  );
+
+  const filteredFarmers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = farmers.filter((f) => {
+      if (!q) return true;
+      const v = f.village_id ? villageById.get(f.village_id) : undefined;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        f.mobile.includes(q) ||
+        (v?.village_name ?? "").toLowerCase().includes(q) ||
+        (v?.district ?? "").toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      const ca = Number(a.survey_count ?? 0);
+      const cb = Number(b.survey_count ?? 0);
+      if (ca !== cb) return sortDir === "desc" ? cb - ca : ca - cb;
+      return a.name.localeCompare(b.name);
+    });
+  }, [farmers, searchQuery, sortDir, villageById]);
+
+  const filteredRetailers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = retailers.filter((r) => {
+      if (!q) return true;
+      const v = r.village_id ? villageById.get(r.village_id) : undefined;
+      return (
+        r.firm_name.toLowerCase().includes(q) ||
+        r.mobile.includes(q) ||
+        (r.place ?? "").toLowerCase().includes(q) ||
+        (v?.village_name ?? "").toLowerCase().includes(q) ||
+        (v?.district ?? "").toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      const ca = Number(a.survey_count ?? 0);
+      const cb = Number(b.survey_count ?? 0);
+      if (ca !== cb) return sortDir === "desc" ? cb - ca : ca - cb;
+      return a.firm_name.localeCompare(b.firm_name);
+    });
+  }, [retailers, searchQuery, sortDir, villageById]);
+
+  function toggleSort() {
+    setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+  }
+
+  function handleExportCsv() {
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    if (mode === "farmers") {
+      downloadCsvFile(
+        `agribeat_farmers_campaign_${dateStamp}.csv`,
+        [
+          "Farmer Name",
+          "Mobile",
+          "Village",
+          "District",
+          "Total Agri Land (Acres)",
+          "User Status",
+          "KH26 Pkts",
+          "KH27 Planned Pkts",
+          "Total Surveys",
+          "Last Visited At",
+        ],
+        filteredFarmers.map((f) => {
+          const v = f.village_id ? villageById.get(f.village_id) : undefined;
+          return [
+            f.name,
+            f.mobile,
+            v?.village_name ?? "",
+            v?.district ?? "",
+            f.total_acres ?? 0,
+            f.user_status ?? "",
+            f.kh26_pkts ?? 0,
+            f.kh27_planned_pkts ?? 0,
+            Number(f.survey_count ?? 0),
+            f.last_visited_at ? formatDate(f.last_visited_at) : "",
+          ];
+        })
+      );
+    } else {
+      downloadCsvFile(
+        `agribeat_retailers_campaign_${dateStamp}.csv`,
+        [
+          "Firm Name",
+          "Mobile",
+          "Place",
+          "Village",
+          "District",
+          "KH27 Sales Plan",
+          "Total Surveys",
+          "Last Visited At",
+        ],
+        filteredRetailers.map((r) => {
+          const v = r.village_id ? villageById.get(r.village_id) : undefined;
+          return [
+            r.firm_name,
+            r.mobile,
+            r.place ?? "",
+            v?.village_name ?? "",
+            v?.district ?? "",
+            r.kh27_sales_plan ?? "",
+            Number(r.survey_count ?? 0),
+            r.last_visited_at ? formatDate(r.last_visited_at) : "",
+          ];
+        })
+      );
+    }
+  }
+
+  const SortIcon =
+    sortDir === "desc" ? ArrowDown : sortDir === "asc" ? ArrowUp : ArrowUpDown;
+
+  if (loading) {
+    return (
+      <div className="space-y-3">
+        <div className="h-20 animate-pulse rounded-2xl bg-white" />
+        <div className="h-64 animate-pulse rounded-2xl bg-white" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Controls & Export Bar */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setMode("farmers")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  mode === "farmers"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Sprout className="h-3.5 w-3.5" />
+                <span>Farmers ({farmers.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("retailers")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  mode === "retailers"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Store className="h-3.5 w-3.5" />
+                <span>Retailers ({retailers.length})</span>
+              </button>
+            </div>
+
+            <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${mode}, mobile, village...`}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenExcelExport && (
+              <button
+                type="button"
+                onClick={onOpenExcelExport}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-800"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Export Corporate Excel (.xlsx)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900 shadow-xs transition hover:bg-emerald-100"
+            >
+              <Download className="h-4 w-4" />
+              <span>Export Campaign CSV</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Directory Table */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          {mode === "farmers" ? (
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Farmer</th>
+                  <th className="px-3 py-3">Village / District</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3 text-right">Total Agri Land</th>
+                  <th className="px-3 py-3 text-right">KH26 / KH27 Pkts</th>
+                  <th className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={toggleSort}
+                      className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
+                    >
+                      <span>Total Surveys</span>
+                      <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredFarmers.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-4 py-8 text-center text-xs text-slate-500"
+                    >
+                      No farmers found matching your search.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredFarmers.map((f) => {
+                    const v = f.village_id
+                      ? villageById.get(f.village_id)
+                      : undefined;
+                    const count = Number(f.survey_count ?? 0);
+                    const isLg =
+                      String(f.user_status ?? "")
+                        .toLowerCase()
+                        .includes("user farmer") ||
+                      Number(f.kh26_pkts ?? 0) > 0;
+                    return (
+                      <tr key={f.id} className="hover:bg-emerald-50/35">
+                        <td className="px-4 py-3">
+                          <p className="font-bold text-slate-900">{f.name}</p>
+                          <p className="font-mono text-[11px] text-slate-500">
+                            {formatMobile(f.mobile)}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          <p className="font-medium">{v?.village_name ?? "—"}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {v?.district ?? "—"}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isLg
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-sky-100 text-sky-900"
+                            }`}
+                          >
+                            {f.user_status || (isLg ? "User Farmer" : "New Farmer")}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-slate-700">
+                          {f.total_acres ?? 0} ac
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-slate-700">
+                          {f.kh26_pkts ?? 0} /{" "}
+                          <strong className="text-emerald-800">
+                            {f.kh27_planned_pkts ?? 0}
+                          </strong>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-indigo-900 ring-1 ring-indigo-200/70">
+                            {count}
+                          </span>
+                          {f.last_visited_at && (
+                            <p className="mt-0.5 text-[10px] text-slate-400">
+                              {formatDate(f.last_visited_at)}
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full min-w-[740px] text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Retailer Firm</th>
+                  <th className="px-3 py-3">Place</th>
+                  <th className="px-3 py-3">Village / District</th>
+                  <th className="px-3 py-3">KH27 Sales Plan</th>
+                  <th className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={toggleSort}
+                      className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
+                    >
+                      <span>Total Surveys</span>
+                      <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRetailers.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-4 py-8 text-center text-xs text-slate-500"
+                    >
+                      No retailers found matching your search.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRetailers.map((r) => {
+                    const v = r.village_id
+                      ? villageById.get(r.village_id)
+                      : undefined;
+                    const count = Number(r.survey_count ?? 0);
+                    return (
+                      <tr key={r.id} className="hover:bg-emerald-50/35">
+                        <td className="px-4 py-3">
+                          <p className="font-bold text-slate-900">
+                            {r.firm_name}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-500">
+                            {formatMobile(r.mobile)}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          {r.place || "—"}
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          <p className="font-medium">{v?.village_name ?? "—"}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {v?.district ?? "—"}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          {r.kh27_sales_plan ? (
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                              {r.kh27_sales_plan}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-indigo-900 ring-1 ring-indigo-200/70">
+                            {count}
+                          </span>
+                          {r.last_visited_at && (
+                            <p className="mt-0.5 text-[10px] text-slate-400">
+                              {formatDate(r.last_visited_at)}
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

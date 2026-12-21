@@ -302,13 +302,14 @@ export function VillageDataModal({
                   <ul className="divide-y divide-slate-100">
                     {farmers.map((f) => {
                       const lg = isFarmerLgUser(f);
+                      const count = Number(f.survey_count ?? 0);
                       return (
                         <li
                           key={f.id}
                           className="flex items-center justify-between gap-2 px-3.5 py-2.5"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <p className="truncate text-sm font-bold text-slate-900">
                                 {f.name}
                               </p>
@@ -320,6 +321,12 @@ export function VillageDataModal({
                                 }`}
                               >
                                 {lg ? "LG User" : "Non-LG"}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 ring-1 ring-indigo-200/70">
+                                {count}{" "}
+                                {count === 1
+                                  ? t(lang, "surveySingularPill")
+                                  : t(lang, "surveysPill")}
                               </span>
                             </div>
                             <p className="font-mono text-[11px] text-slate-500">

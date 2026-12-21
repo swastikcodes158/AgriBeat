@@ -16,6 +16,7 @@ import {
   type EmployeeDashboardMetrics,
 } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
+import { OdometerNumber } from "@/components/OdometerNumber";
 import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
 import type { Company, Employee, VillageBeat } from "@/types/database";
 
@@ -121,7 +122,7 @@ export function DashboardTab({
             <Award className="h-4 w-4 text-amber-500" />
           </div>
           <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-800">
-            {totalPoints}
+            <OdometerNumber value={totalPoints} />
           </p>
           <p className="text-[10px] font-medium text-slate-500">
             {t(lang, "dashPointsSub")}
@@ -136,7 +137,11 @@ export function DashboardTab({
             <ClipboardPlus className="h-4 w-4 text-sky-600" />
           </div>
           <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
-            {loadingMetrics && !metrics ? "…" : (metrics?.surveysToday ?? 0)}
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={metrics?.surveysToday ?? 0} />
+            )}
           </p>
           <p className="text-[10px] font-medium text-slate-500">
             {new Date().toLocaleDateString("en-IN", {
@@ -154,7 +159,7 @@ export function DashboardTab({
             <CalendarCheck2 className="h-4 w-4 shrink-0 text-emerald-700" />
           </div>
           <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
-            {visitedAssignedCount}
+            <OdometerNumber value={visitedAssignedCount} />
             <span className="text-sm font-semibold text-slate-400">
               /{assignedVillages.length}
             </span>
@@ -175,9 +180,11 @@ export function DashboardTab({
             <UserPlus className="h-4 w-4 shrink-0 text-indigo-600" />
           </div>
           <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
-            {loadingMetrics && !metrics
-              ? "…"
-              : (metrics?.convertedFarmersCount ?? 0)}
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={metrics?.convertedFarmersCount ?? 0} />
+            )}
           </p>
           <p className="truncate text-[10px] font-semibold text-emerald-700">
             {acreSharePct}% • {t(lang, "dashTargetSub")}
