@@ -1,19 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Globe2, MapPin, Search } from "lucide-react";
+import { ChevronDown, MapPin, MapPinPlus, Search } from "lucide-react";
 import { t, type Lang } from "@/lib/i18n";
 import type { VillageBeat } from "@/types/database";
 
 interface VillageBeatSelectorProps {
   villages: VillageBeat[];
   selectedVillageId: string;
-  showAllMpsr: boolean;
   loading: boolean;
   lang: Lang;
   autoFilledHint?: boolean;
   onSelectVillage: (villageId: string) => void;
-  onToggleAllMpsr: (showAll: boolean) => void;
+  onOpenAddVillage?: () => void;
 }
 
 export function sortVillagesAlphabetically(
@@ -29,12 +28,11 @@ export function sortVillagesAlphabetically(
 export function VillageBeatSelector({
   villages,
   selectedVillageId,
-  showAllMpsr,
   loading,
   lang,
   autoFilledHint = false,
   onSelectVillage,
-  onToggleAllMpsr,
+  onOpenAddVillage,
 }: VillageBeatSelectorProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -63,26 +61,10 @@ export function VillageBeatSelector({
         >
           <MapPin className="h-3.5 w-3.5 text-emerald-700" />
           <span>{t(lang, "selectVillage")}</span>
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold normal-case text-slate-600">
-            {villages.length} {t(lang, "villagesLoaded")}
-          </span>
         </label>
-
-        {/* All MPSR Villages toggle */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showAllMpsr}
-          onClick={() => onToggleAllMpsr(!showAllMpsr)}
-          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-            showAllMpsr
-              ? "border-emerald-700 bg-emerald-700 text-white"
-              : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400"
-          }`}
-        >
-          <Globe2 className="h-3 w-3" />
-          <span className="whitespace-nowrap">{t(lang, "allMpsrVillages")}</span>
-        </button>
+        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/80">
+          {villages.length} {t(lang, "villagesLoaded")}
+        </span>
       </div>
 
       {loading ? (
@@ -128,6 +110,17 @@ export function VillageBeatSelector({
         <p className="text-[11px] font-medium text-emerald-700">
           ✓ {t(lang, "existingVillageAuto")}
         </p>
+      )}
+
+      {onOpenAddVillage && (
+        <button
+          type="button"
+          onClick={onOpenAddVillage}
+          className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/70 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+        >
+          <MapPinPlus className="h-3.5 w-3.5" />
+          <span>{t(lang, "addNewVillageBtn")}</span>
+        </button>
       )}
     </section>
   );

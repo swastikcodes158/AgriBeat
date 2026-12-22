@@ -339,6 +339,45 @@ export async function createFormField(
   return data as unknown as FormField;
 }
 
+export interface UpdateFormFieldInput {
+  farmer_segment: string;
+  label_en: string;
+  label_hi: string | null;
+  field_type: string;
+  options_json: Json;
+  is_required: boolean;
+}
+
+export async function updateFormField(
+  fieldId: string,
+  input: UpdateFormFieldInput
+): Promise<FormField> {
+  const supabase = getSupabaseClient();
+  const cleanLabelEn = input.label_en.trim();
+  const safeOptions: Json = Array.isArray(input.options_json)
+    ? input.options_json
+    : [];
+
+  const { data, error } = await supabase
+    .from("form_fields")
+    .update({
+      farmer_segment: input.farmer_segment,
+      label_en: cleanLabelEn,
+      label_hi: input.label_hi?.trim() || cleanLabelEn,
+      field_type: input.field_type,
+      options_json: safeOptions,
+      is_required: input.is_required,
+    })
+    .eq("id", fieldId)
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to update question: ${error.message}`);
+  }
+  return data as unknown as FormField;
+}
+
 export async function toggleFormFieldActive(
   fieldId: string,
   isActive: boolean

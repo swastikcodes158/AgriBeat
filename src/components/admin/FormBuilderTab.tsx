@@ -18,10 +18,13 @@ import {
   GripVertical,
   ListChecks,
   Loader2,
+  Pencil,
   Plus,
+  Save,
   ToggleLeft,
   ToggleRight,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   batchUpdateFormFieldOrders,
@@ -29,6 +32,7 @@ import {
   deleteFormField,
   fetchAllFormFieldsForAdmin,
   toggleFormFieldActive,
+  updateFormField,
 } from "@/lib/adminApi";
 import {
   FARMER_SEGMENT_OPTIONS,
@@ -87,6 +91,90 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
   const [isRequired, setIsRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Edit Question modal state
+  const [editingField, setEditingField] = useState<FormField | null>(null);
+  const [editSegment, setEditSegment] = useState<string>("all");
+  const [editLabelEn, setEditLabelEn] = useState("");
+  const [editLabelHi, setEditLabelHi] = useState("");
+  const [editFieldType, setEditFieldType] = useState<string>("text");
+  const [editOptionsText, setEditOptionsText] = useState("");
+  const [editIsRequired, setEditIsRequired] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  function openEditModal(field: FormField) {
+    setEditingField(field);
+    setEditSegment(String(field.farmer_segment ?? "all"));
+    setEditLabelEn(field.label_en ?? "");
+    setEditLabelHi(field.label_hi ?? "");
+    setEditFieldType(field.field_type ?? "text");
+    setEditOptionsText(
+      Array.isArray(field.options_json)
+        ? field.options_json
+            .map((item) =>
+              typeof item === "object" && item !== null && !Array.isArray(item)
+                ? String((item as Record<string, Json | undefined>).value ?? "")
+                : String(item ?? "")
+            )
+            .filter(Boolean)
+            .join(", ")
+        : ""
+    );
+    setEditIsRequired(Boolean(field.is_required));
+    setEditError(null);
+  }
+
+  async function handleSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingField) return;
+    setEditError(null);
+
+    const cleanLabelEn = editLabelEn.trim();
+    if (cleanLabelEn.length < 2) {
+      setEditError("Please enter an English question label.");
+      return;
+    }
+
+    let optionsJson: Json = [];
+    if (OPTION_FIELD_TYPES.has(editFieldType)) {
+      const list = editOptionsText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (list.length === 0) {
+        setEditError(
+          "Enter comma-separated options for Select / Radio / Multi-Select fields."
+        );
+        return;
+      }
+      optionsJson = list;
+    }
+
+    setEditSaving(true);
+    try {
+      const updated = await updateFormField(editingField.id, {
+        farmer_segment: editSegment,
+        label_en: cleanLabelEn,
+        label_hi: editLabelHi.trim() || cleanLabelEn,
+        field_type: editFieldType,
+        options_json: optionsJson,
+        is_required: editIsRequired,
+      });
+
+      setFields((prev) =>
+        prev.map((f) => (f.id === updated.id ? updated : f))
+      );
+      setNotice(`Updated "${updated.label_en}".`);
+      setEditingField(null);
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Failed to save changes."
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  }
 
   const loadFields = useCallback(async () => {
     setLoading(true);
@@ -706,6 +794,16 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
                       <button
                         type="button"
                         disabled={busy}
+                        onClick={() => openEditModal(field)}
+                        title="Edit question"
+                        aria-label={`Edit ${field.label_en}`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
                         onClick={() => void handleToggle(field)}
                         title={field.is_active ? "Deactivate" : "Activate"}
                         className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40"
@@ -733,6 +831,180 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
           </ul>
         )}
       </section>
+
+      {/* Edit Preexisting Question Modal */}
+      {editingField && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+          onClick={() => setEditingField(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Form Question"
+            className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-900 to-emerald-700 px-5 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <Pencil className="h-4 w-4 text-emerald-200" />
+                <div>
+                  <h2 className="text-base font-bold leading-tight">
+                    Edit Question
+                  </h2>
+                  <p className="text-[11px] text-emerald-100">
+                    {editingField.activity_type}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingField(null)}
+                aria-label="Close edit modal"
+                className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3.5 p-5">
+              <div>
+                <label
+                  htmlFor="edit-fb-segment"
+                  className="mb-1 block text-xs font-semibold text-emerald-800"
+                >
+                  Target Segment
+                </label>
+                <select
+                  id="edit-fb-segment"
+                  value={editSegment}
+                  onChange={(e) => setEditSegment(e.target.value)}
+                  className="w-full rounded-xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2 text-sm font-bold text-emerald-950 outline-none focus:border-emerald-700"
+                >
+                  {FARMER_SEGMENT_OPTIONS.map((seg) => (
+                    <option key={seg.value} value={seg.value}>
+                      {seg.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-fb-en"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
+                  Question Label (English) *
+                </label>
+                <input
+                  id="edit-fb-en"
+                  type="text"
+                  value={editLabelEn}
+                  onChange={(e) => setEditLabelEn(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-fb-hi"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
+                  Question Label (Hindi / हिंदी)
+                </label>
+                <input
+                  id="edit-fb-hi"
+                  type="text"
+                  value={editLabelHi}
+                  onChange={(e) => setEditLabelHi(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-fb-type"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
+                  Field Type
+                </label>
+                <select
+                  id="edit-fb-type"
+                  value={editFieldType}
+                  onChange={(e) => setEditFieldType(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600"
+                >
+                  {FIELD_TYPES.map((ft) => (
+                    <option key={ft.value} value={ft.value}>
+                      {ft.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {OPTION_FIELD_TYPES.has(editFieldType) && (
+                <div>
+                  <label
+                    htmlFor="edit-fb-options"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Dropdown Options (comma-separated) *
+                  </label>
+                  <input
+                    id="edit-fb-options"
+                    type="text"
+                    value={editOptionsText}
+                    onChange={(e) => setEditOptionsText(e.target.value)}
+                    placeholder="e.g. Option A, Option B, Option C"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={editIsRequired}
+                  onChange={(e) => setEditIsRequired(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>Required question</span>
+              </label>
+
+              {editError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingField(null)}
+                  disabled={editSaving}
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {editSaving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>{editSaving ? "Saving..." : "Save Changes"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -7,21 +7,20 @@ import {
   Loader2,
   LocateFixed,
   Send,
+  Sprout,
   Store,
+  Sun,
   UserCheck,
-  UsersRound,
 } from "lucide-react";
 import {
   ACTIVITY_TYPES,
-  POSA_ACTIVITY_TYPE_DB,
-  PRESA_ACTIVITY_TYPE_DB,
   RETAILER_KH27_PLAN_OPTIONS,
   RETAILER_SURVEY_SUBTYPES,
   getActivityMode,
   getFarmerSegmentMeta,
+  isExcludedLegacyFormField,
   resolveFarmerSegment,
   type ActivityType,
-  type GroupCampaign,
 } from "@/lib/fieldConstants";
 import {
   fetchActiveFormFields,
@@ -74,47 +73,44 @@ const ACTIVITY_ICONS = {
   "One to One Farmer Visit": UserCheck,
   "One to One Retailer Visit": Store,
   "Demo / Commercial Hybrid Visit": FlaskConical,
-  "Group Activity": UsersRound,
+  "PRESA RB 26": Sprout,
+  "POSA KH 26": Sun,
 } as const;
 
 interface NewSurveyTabProps {
   employee: Employee;
   company: Company;
   assignedVillages: VillageBeat[];
-  allMpsrVillages: VillageBeat[];
   villagesLoading: boolean;
   selectedVillageId: string;
-  showAllMpsr: boolean;
   currentPoints: number;
   isOnline: boolean;
   cachedFieldsByActivity: Record<string, FormField[]>;
   lang: Lang;
   onSelectVillage: (id: string) => void;
-  onToggleAllMpsr: (showAll: boolean) => void;
   onPointsUpdated: (points: number, increased: boolean) => void;
   onPendingChanged: () => void;
   onSurveySubmitted: () => void;
   onToast: (toast: ToastPayload) => void;
+  onOpenAddVillage?: () => void;
 }
 
 export function NewSurveyTab({
   employee,
   company,
   assignedVillages,
-  allMpsrVillages,
   villagesLoading,
   selectedVillageId,
-  showAllMpsr,
   currentPoints,
   isOnline,
   cachedFieldsByActivity,
   lang,
   onSelectVillage,
-  onToggleAllMpsr,
   onPointsUpdated,
   onPendingChanged,
   onSurveySubmitted,
   onToast,
+  onOpenAddVillage,
 }: NewSurveyTabProps) {
   const [activityType, setActivityType] = useState<ActivityType>(
     "One to One Farmer Visit"
@@ -146,21 +142,17 @@ export function NewSurveyTab({
   const [place, setPlace] = useState("");
   const [kh27SalesPlan, setKh27SalesPlan] = useState<string>("");
 
-  // Group Activity (PRESA / POSA) fields
-  const [groupCampaign, setGroupCampaign] = useState<GroupCampaign>("PRESA");
+  // Standalone PRESA / POSA fields
+  const isGroupCampaign = mode === "presa" || mode === "posa";
+  const groupCampaign: "PRESA" | "POSA" = mode === "posa" ? "POSA" : "PRESA";
   const [meetingType, setMeetingType] = useState("");
   const [groupHybrid, setGroupHybrid] = useState("");
   const [hostFarmerName, setHostFarmerName] = useState("");
   const [hostFarmerMobile, setHostFarmerMobile] = useState("");
   const [groupMobiles, setGroupMobiles] = useState<string[]>([]);
 
-  // Exact DB activity_type used for form_fields lookup & insert
-  const effectiveDbActivityType =
-    mode === "group_activity"
-      ? groupCampaign === "PRESA"
-        ? PRESA_ACTIVITY_TYPE_DB
-        : POSA_ACTIVITY_TYPE_DB
-      : activityType;
+  // Exact DB activity_type directly matches standalone ActivityType
+  const effectiveDbActivityType = activityType;
 
   // Dynamic bilingual form_fields
   const fieldsCache = useRef<Record<string, FormField[]>>({});
@@ -172,14 +164,9 @@ export function NewSurveyTab({
   const [submitPhase, setSubmitPhase] = useState<"idle" | "gps" | "saving">("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const activeVillageList = showAllMpsr ? allMpsrVillages : assignedVillages;
   const selectedVillage = useMemo(
-    () =>
-      activeVillageList.find((v) => v.id === selectedVillageId) ??
-      allMpsrVillages.find((v) => v.id === selectedVillageId) ??
-      assignedVillages.find((v) => v.id === selectedVillageId) ??
-      null,
-    [activeVillageList, allMpsrVillages, assignedVillages, selectedVillageId]
+    () => assignedVillages.find((v) => v.id === selectedVillageId) ?? null,
+    [assignedVillages, selectedVillageId]
   );
 
   // Active farmer segment (4-segment engine)
@@ -197,23 +184,24 @@ export function NewSurveyTab({
     );
   }, [mode, retailerSubType]);
 
-  // Filter form_fields by active farmer OR retailer segment
+  // Filter form_fields by active farmer OR retailer segment & exclude retired legacy questions
   const formFields = useMemo(() => {
+    const cleanRows = rawFormFields.filter((f) => !isExcludedLegacyFormField(f));
     if (mode === "farmer") {
       if (!activeFarmerSegment) return [];
-      return rawFormFields.filter((f) => {
+      return cleanRows.filter((f) => {
         const seg = String(f.farmer_segment ?? "all").trim().toLowerCase();
         return !seg || seg === "all" || seg === activeFarmerSegment;
       });
     }
     if (mode === "retailer") {
       if (!activeRetailerSegment) return [];
-      return rawFormFields.filter((f) => {
+      return cleanRows.filter((f) => {
         const seg = String(f.farmer_segment ?? "all").trim().toLowerCase();
         return !seg || seg === "all" || seg === activeRetailerSegment;
       });
     }
-    return rawFormFields;
+    return cleanRows;
   }, [activeFarmerSegment, activeRetailerSegment, mode, rawFormFields]);
 
   const segmentBadge = useMemo(() => {
@@ -343,16 +331,6 @@ export function NewSurveyTab({
     resetSubjectFields();
   }
 
-  function handleCampaignChange(next: GroupCampaign) {
-    if (next === groupCampaign) return;
-    setGroupCampaign(next);
-    setMeetingType("");
-    setHostFarmerName("");
-    setHostFarmerMobile("");
-    setCustomValues({});
-    setSubmitError(null);
-  }
-
   function handleMobileInputChange(value: string) {
     setMobile(value);
     setScanError(null);
@@ -385,11 +363,12 @@ export function NewSurveyTab({
     setKh27PlannedPkts(String(found.kh27_planned_pkts ?? 0));
     if (found.village_id) {
       const inAssigned = assignedVillages.some((v) => v.id === found.village_id);
-      if (!inAssigned && !showAllMpsr) {
-        onToggleAllMpsr(true);
+      if (inAssigned) {
+        onSelectVillage(found.village_id);
+        setAutoFilledVillageHint(true);
+      } else {
+        setAutoFilledVillageHint(false);
       }
-      onSelectVillage(found.village_id);
-      setAutoFilledVillageHint(true);
     }
     setScanState("found");
   }
@@ -414,11 +393,12 @@ export function NewSurveyTab({
     setKh27SalesPlan(found.kh27_sales_plan ? String(found.kh27_sales_plan) : "");
     if (found.village_id) {
       const inAssigned = assignedVillages.some((v) => v.id === found.village_id);
-      if (!inAssigned && !showAllMpsr) {
-        onToggleAllMpsr(true);
+      if (inAssigned) {
+        onSelectVillage(found.village_id);
+        setAutoFilledVillageHint(true);
+      } else {
+        setAutoFilledVillageHint(false);
       }
-      onSelectVillage(found.village_id);
-      setAutoFilledVillageHint(true);
     }
     setScanState("found");
   }
@@ -581,19 +561,19 @@ export function NewSurveyTab({
       }
     }
 
-    if (mode === "group_activity") {
-      if (!meetingType) {
+    if (isGroupCampaign) {
+      if (!meetingType.trim()) {
         setSubmitError(t(lang, "meetingTypeRequiredErr"));
         return;
       }
-      if (groupCampaign === "POSA") {
+      if (mode === "posa") {
         const hostCheck = validateFieldMobile(hostFarmerMobile);
         if (hostFarmerName.trim().length < 2 || !hostCheck.valid) {
           setSubmitError(t(lang, "hostFarmerRequiredErr"));
           return;
         }
       }
-      if (!groupHybrid) {
+      if (!groupHybrid.trim()) {
         setSubmitError(t(lang, "hybridRequiredErr"));
         return;
       }
@@ -702,19 +682,19 @@ export function NewSurveyTab({
         responsesPayload.kh27_sales_plan = kh27SalesPlan;
       }
     } else {
-      // Group Activity: saves as 'PRESA RB 26' or 'POSA KH 26'
-      subType = meetingType;
-      finalHybridName = groupHybrid;
+      // Standalone PRESA ('PRESA RB 26') or POSA ('POSA KH 26')
+      subType = meetingType.trim();
+      finalHybridName = groupHybrid.trim();
       subjectMobile =
-        groupCampaign === "POSA"
+        mode === "posa"
           ? hostFarmerMobile || groupMobiles[0] || null
           : groupMobiles[0] ?? null;
       responsesPayload.campaign = groupCampaign;
-      responsesPayload.meeting_type = meetingType;
-      responsesPayload.hybrid_demonstrated = groupHybrid;
+      responsesPayload.meeting_type = meetingType.trim();
+      responsesPayload.hybrid_demonstrated = groupHybrid.trim();
       responsesPayload.farmer_mobiles = groupMobiles;
       responsesPayload.farmer_count = groupMobiles.length;
-      if (groupCampaign === "POSA") {
+      if (mode === "posa") {
         responsesPayload.host_farmer_name = hostFarmerName.trim();
         responsesPayload.host_farmer_mobile = hostFarmerMobile;
       }
@@ -927,20 +907,33 @@ export function NewSurveyTab({
           {ACTIVITY_TYPES.map((item) => {
             const Icon = ACTIVITY_ICONS[item.value];
             const selected = activityType === item.value;
+            const isFullWidth = item.value === "Demo / Commercial Hybrid Visit";
             return (
               <button
                 key={item.value}
                 type="button"
                 onClick={() => handleActivityChange(item.value)}
-                className={`flex min-h-[56px] flex-col items-start justify-center gap-1 rounded-xl border p-2.5 text-left transition active:scale-[0.98] ${
+                className={`flex min-h-[52px] rounded-xl border p-2.5 text-left transition active:scale-[0.98] ${
+                  isFullWidth
+                    ? "col-span-2 flex-row items-center gap-2.5"
+                    : "flex-col items-start justify-center gap-1"
+                } ${
                   selected
-                    ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                    ? item.mode === "posa"
+                      ? "border-amber-600 bg-amber-500 text-emerald-950 shadow-sm"
+                      : "border-emerald-700 bg-emerald-700 text-white shadow-sm"
                     : "border-slate-200 bg-slate-50/70 text-slate-800 hover:border-emerald-400"
                 }`}
               >
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    selected ? "text-amber-300" : "text-emerald-700"
+                    selected
+                      ? item.mode === "posa"
+                        ? "text-emerald-950"
+                        : "text-amber-300"
+                      : item.mode === "posa"
+                        ? "text-amber-600"
+                        : "text-emerald-700"
                   }`}
                 />
                 <span className="text-[12px] font-bold leading-tight">
@@ -1033,9 +1026,8 @@ export function NewSurveyTab({
             </p>
           )}
           <VillageBeatSelector
-            villages={activeVillageList}
+            villages={assignedVillages}
             selectedVillageId={selectedVillageId}
-            showAllMpsr={showAllMpsr}
             loading={villagesLoading}
             lang={lang}
             autoFilledHint={autoFilledVillageHint}
@@ -1044,13 +1036,13 @@ export function NewSurveyTab({
               setAutoFilledVillageHint(false);
               setSubmitError(null);
             }}
-            onToggleAllMpsr={onToggleAllMpsr}
+            onOpenAddVillage={onOpenAddVillage}
           />
         </div>
       )}
 
-      {/* STEP 4: Group Activity / Farmer Profile & Packets / Retailer Details */}
-      {mode === "group_activity" ? (
+      {/* STEP 4: Standalone PRESA/POSA / Farmer Profile & Packets / Retailer Details */}
+      {isGroupCampaign ? (
         <section className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
           <GroupMeetingCard
             campaign={groupCampaign}
@@ -1060,7 +1052,6 @@ export function NewSurveyTab({
             hostFarmerMobile={hostFarmerMobile}
             farmerMobiles={groupMobiles}
             lang={lang}
-            onChangeCampaign={handleCampaignChange}
             onChangeMeetingType={(v) => {
               setMeetingType(v);
               setSubmitError(null);
@@ -1316,7 +1307,7 @@ export function NewSurveyTab({
       {/* Dynamic Bilingual Custom Fields */}
       {((mode === "farmer" && scanState !== "idle") ||
         (mode === "retailer" && scanState !== "idle" && retailerSubType) ||
-        mode === "group_activity") && (
+        isGroupCampaign) && (
         <DynamicCustomFields
           fields={formFields}
           loading={fieldsLoading}

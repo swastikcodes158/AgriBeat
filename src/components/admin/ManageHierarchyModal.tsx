@@ -303,7 +303,7 @@ export function ManageHierarchyModal({
             <div className="flex items-center justify-between gap-2">
               <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700">
                 <MapPin className="h-3.5 w-3.5 text-emerald-700" />
-                <span>2. Reassign Beat Villages ({assignedVillages.length})</span>
+                <span>2. Reassign Villages ({assignedVillages.length})</span>
               </h3>
               {assignedVillages.length > 0 && (
                 <button

@@ -48,8 +48,8 @@ export function SurveyConfirmOverlay({
         ? "रिकॉर्ड सफलतापूर्वक अपडेट हुआ"
         : "Record Updated"
       : lang === "hi"
-        ? "सर्वे सफलतापूर्वक जमा हुआ"
-        : "Submitted successfully";
+        ? "गतिविधि सफलतापूर्वक दर्ज हुई"
+        : "Activity registered successfully";
 
   return (
     <div

@@ -76,7 +76,6 @@ export function VillageDataModal({
     let lgUsers = 0;
     let nonLg = 0;
     let totalAgriLand = 0;
-    let lgLand = 0;
     let kh26Total = 0;
     let kh27Total = 0;
 
@@ -90,19 +89,14 @@ export function VillageDataModal({
 
       if (isFarmerLgUser(f)) {
         lgUsers += 1;
-        lgLand += land;
       } else {
         nonLg += 1;
-        if (p27 > 0) lgLand += land;
       }
     }
 
     const total = farmers.length;
     const lgPct = total > 0 ? Math.round((lgUsers / total) * 100) : 0;
     const nonLgPct = total > 0 ? 100 - lgPct : 0;
-    const acreSharePct =
-      totalAgriLand > 0 ? Math.round((lgLand / totalAgriLand) * 100) : 0;
-    const targetProgressPct = Math.min(100, Math.round((acreSharePct / 50) * 100));
 
     return {
       total,
@@ -113,8 +107,6 @@ export function VillageDataModal({
       totalAgriLand: Number(totalAgriLand.toFixed(1)),
       kh26Total,
       kh27Total,
-      acreSharePct,
-      targetProgressPct,
     };
   }, [farmers]);
 
@@ -261,24 +253,6 @@ export function VillageDataModal({
                   <p className="mt-0.5 text-base font-extrabold text-emerald-950">
                     {stats.kh27Total}
                   </p>
-                </div>
-              </section>
-
-              {/* 50% Acreage Conversion Progress Bar */}
-              <section className="rounded-xl border border-slate-200 bg-white p-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700">
-                    {t(lang, "conversionProgressLabel")}
-                  </span>
-                  <span className="font-extrabold text-emerald-700">
-                    {stats.acreSharePct}% / 50%
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 transition-all"
-                    style={{ width: `${stats.targetProgressPct}%` }}
-                  />
                 </div>
               </section>
 

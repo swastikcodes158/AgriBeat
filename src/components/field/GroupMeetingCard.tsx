@@ -22,7 +22,6 @@ interface GroupMeetingCardProps {
   hostFarmerMobile: string;
   farmerMobiles: string[];
   lang: Lang;
-  onChangeCampaign: (campaign: GroupCampaign) => void;
   onChangeMeetingType: (value: string) => void;
   onChangeHybrid: (value: string) => void;
   onChangeHostName: (value: string) => void;
@@ -38,7 +37,6 @@ export function GroupMeetingCard({
   hostFarmerMobile,
   farmerMobiles,
   lang,
-  onChangeCampaign,
   onChangeMeetingType,
   onChangeHybrid,
   onChangeHostName,
@@ -72,55 +70,33 @@ export function GroupMeetingCard({
 
   return (
     <div className="space-y-4">
-      {/* PRESA vs POSA Segmented Toggle with Tap Pill Glide */}
-      <div>
-        <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700">
-          {t(lang, "groupCampaignLabel")} *
+      {/* Standalone Campaign Header Banner */}
+      <div
+        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+          campaign === "PRESA"
+            ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+            : "border-amber-200 bg-amber-50 text-amber-950"
+        }`}
+      >
+        {campaign === "PRESA" ? (
+          <Sprout className="h-4 w-4 text-emerald-700" />
+        ) : (
+          <Sun className="h-4 w-4 text-amber-600" />
+        )}
+        <span>
+          {campaign === "PRESA" ? t(lang, "presaLabel") : t(lang, "posaLabel")}
         </span>
-        <div className="relative grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-          {/* Gliding active background pill */}
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg shadow-xs transition-all duration-[250ms] ease-out will-change-transform ${
-              campaign === "PRESA" ? "bg-emerald-700" : "bg-amber-500"
-            }`}
-            style={{
-              transform: `translate3d(${campaign === "PRESA" ? "0%" : "100%"}, 0, 0)`,
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => onChangeCampaign("PRESA")}
-            className={`relative z-10 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition-colors duration-200 ${
-              campaign === "PRESA"
-                ? "text-white"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Sprout className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t(lang, "presaLabel")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeCampaign("POSA")}
-            className={`relative z-10 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-extrabold transition-colors duration-200 ${
-              campaign === "POSA"
-                ? "text-emerald-950"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Sun className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t(lang, "posaLabel")}</span>
-          </button>
-        </div>
       </div>
 
-      {/* Meeting Sub-Type */}
-      <div>
-        <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700">
+      {/* Editable Meeting Type: Preset Chips + Direct Text Input */}
+      <div className="space-y-2">
+        <label
+          htmlFor="group-meeting-type-input"
+          className="block text-xs font-bold uppercase tracking-wide text-slate-700"
+        >
           {t(lang, "meetingTypeLabel")} *
-        </span>
-        <div className="grid grid-cols-1 gap-2">
+        </label>
+        <div className="flex flex-wrap gap-1.5">
           {subTypes.map((opt) => {
             const selected = meetingType === opt;
             return (
@@ -128,12 +104,12 @@ export function GroupMeetingCard({
                 key={opt}
                 type="button"
                 onClick={() => onChangeMeetingType(opt)}
-                className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-bold transition active:scale-[0.98] ${
+                className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition active:scale-[0.98] ${
                   selected
                     ? campaign === "PRESA"
                       ? "border-emerald-700 bg-emerald-700 text-white shadow-xs"
                       : "border-amber-600 bg-amber-500 text-emerald-950 shadow-xs"
-                    : "border-slate-300 bg-white text-slate-800 hover:border-emerald-400"
+                    : "border-slate-300 bg-slate-50 text-slate-800 hover:border-emerald-400"
                 }`}
               >
                 {opt}
@@ -141,6 +117,14 @@ export function GroupMeetingCard({
             );
           })}
         </div>
+        <input
+          id="group-meeting-type-input"
+          type="text"
+          value={meetingType}
+          onChange={(e) => onChangeMeetingType(e.target.value)}
+          placeholder={t(lang, "customMeetingPlaceholder")}
+          className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 placeholder:text-xs placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+        />
       </div>
 
       {/* POSA-specific Host Farmer Name & Mobile */}
@@ -190,12 +174,15 @@ export function GroupMeetingCard({
         </div>
       )}
 
-      {/* Hybrid Demonstrated */}
-      <div>
-        <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700">
+      {/* Editable Hybrid Demonstrated: Preset Chips + Direct Text Input */}
+      <div className="space-y-2">
+        <label
+          htmlFor="group-hybrid-input"
+          className="block text-xs font-bold uppercase tracking-wide text-slate-700"
+        >
           {t(lang, "hybridDemonstratedLabel")} *
-        </span>
-        <div className="grid grid-cols-2 gap-2">
+        </label>
+        <div className="grid grid-cols-2 gap-1.5">
           {GROUP_MEETING_HYBRIDS.map((hybrid) => {
             const selected = hybridDemonstrated === hybrid;
             return (
@@ -203,10 +190,10 @@ export function GroupMeetingCard({
                 key={hybrid}
                 type="button"
                 onClick={() => onChangeHybrid(hybrid)}
-                className={`min-h-[42px] rounded-xl border px-3 py-2 text-center text-xs font-extrabold tracking-wide transition active:scale-[0.98] ${
+                className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-center text-xs font-extrabold tracking-wide transition active:scale-[0.98] ${
                   selected
                     ? "border-amber-500 bg-amber-400 text-emerald-950 shadow-xs"
-                    : "border-slate-300 bg-white text-slate-800 hover:border-emerald-400"
+                    : "border-slate-300 bg-slate-50 text-slate-800 hover:border-emerald-400"
                 }`}
               >
                 {hybrid}
@@ -214,6 +201,14 @@ export function GroupMeetingCard({
             );
           })}
         </div>
+        <input
+          id="group-hybrid-input"
+          type="text"
+          value={hybridDemonstrated}
+          onChange={(e) => onChangeHybrid(e.target.value)}
+          placeholder={t(lang, "customHybridPlaceholder")}
+          className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 placeholder:text-xs placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+        />
       </div>
 
       {/* Quick-add multiple farmer mobile numbers */}

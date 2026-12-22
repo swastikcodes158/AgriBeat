@@ -194,7 +194,7 @@ export async function exportCorporateExcelReport(
     ["Generated On", new Date().toLocaleString("en-IN")],
     ["", ""],
     ["KEY MPSR TOTALS", "Value"],
-    ["Total Surveys Logged", analytics.kpis.totalSurveys],
+    ["Total Activities Logged", analytics.kpis.totalSurveys],
     ["Unique Farmers Covered", exportFarmers.length],
     ["Unique Retailers Covered", exportRetailers.length],
     ["Total Agri Land (Acres)", analytics.kpis.totalAcres],
@@ -214,11 +214,11 @@ export async function exportCorporateExcelReport(
     [
       "District",
       "Villages Covered",
-      "Farmers Surveyed",
+      "Farmers Covered",
       "Total Agri Land (Acres)",
       "KH26 Pkts",
       "KH27 Planned Pkts",
-      "Surveys Logged",
+      "Activities Logged",
     ],
     ...analytics.districtRows.map((d) => [
       d.district,
@@ -300,7 +300,7 @@ export async function exportCorporateExcelReport(
     "Total Agri Land (Acres)",
     "KH26 Pkts",
     "KH27 Planned Pkts",
-    "Total Surveys",
+    "Total Activities",
     "Last Visited Date",
   ];
 
@@ -332,7 +332,7 @@ export async function exportCorporateExcelReport(
     "10-Digit Mobile",
     "Place / Town",
     "KH27 Sales Plan",
-    "Total Surveys",
+    "Total Activities",
     "Last Visited Date",
   ];
 
@@ -381,7 +381,7 @@ export async function exportCorporateExcelReport(
     "Employment Type",
     "Access Status",
     "Assigned Villages Count",
-    "Total Surveys Logged",
+    "Total Activities Logged",
     "GPS Verified %",
     "Total Points",
   ];

@@ -1,0 +1,242 @@
+"use client";
+
+import { useMemo, useState, type FormEvent } from "react";
+import { AlertCircle, Loader2, LocateFixed, MapPinPlus, X } from "lucide-react";
+import { MPSR_DISTRICTS } from "@/lib/adminConstants";
+import { addFieldVillage } from "@/lib/fieldApi";
+import { captureAndVerifyGps } from "@/lib/geo";
+import { t, type Lang } from "@/lib/i18n";
+import type { VillageBeat } from "@/types/database";
+
+const CUSTOM_DISTRICT_SENTINEL = "__CUSTOM__";
+
+interface AddVillageModalProps {
+  companyId: string;
+  empId: string;
+  existingVillages: VillageBeat[];
+  lang: Lang;
+  onClose: () => void;
+  onAdded: (village: VillageBeat) => void;
+}
+
+export function AddVillageModal({
+  companyId,
+  empId,
+  existingVillages,
+  lang,
+  onClose,
+  onAdded,
+}: AddVillageModalProps) {
+  const districtOptions = useMemo(() => {
+    const set = new Set<string>(MPSR_DISTRICTS);
+    for (const v of existingVillages) {
+      const d = v.district?.trim();
+      if (d) set.add(d);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [existingVillages]);
+
+  const [selectedDistrict, setSelectedDistrict] = useState<string>(
+    districtOptions[0] ?? CUSTOM_DISTRICT_SENTINEL
+  );
+  const [customDistrict, setCustomDistrict] = useState("");
+  const [villageName, setVillageName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const finalDistrict =
+      selectedDistrict === CUSTOM_DISTRICT_SENTINEL
+        ? customDistrict.trim()
+        : selectedDistrict.trim();
+    const finalVillage = villageName.trim();
+
+    if (finalDistrict.length < 2) {
+      setError(
+        lang === "hi"
+          ? "कृपया जिला चुनें या नया जिला नाम लिखें।"
+          : "Please select a district or enter a new district name."
+      );
+      return;
+    }
+    if (finalVillage.length < 2) {
+      setError(
+        lang === "hi"
+          ? "कृपया गाँव का सही नाम लिखें।"
+          : "Please enter a valid village name."
+      );
+      return;
+    }
+
+    setSaving(true);
+    try {
+      // Capture current GPS coordinates if available (never blocks save if denied)
+      const gps = await captureAndVerifyGps(null, null);
+      const created = await addFieldVillage({
+        companyId,
+        empId,
+        district: finalDistrict,
+        villageName: finalVillage,
+        lat: gps.lat,
+        lng: gps.lng,
+      });
+      onAdded(created);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : lang === "hi"
+            ? "नया गाँव सेव करने में त्रुटि।"
+            : "Failed to save new village."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t(lang, "addVillageTitle")}
+        className="w-full max-w-[430px] overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-900 to-emerald-700 px-4 py-3.5 text-white">
+          <div className="flex items-center gap-2">
+            <MapPinPlus className="h-5 w-5 text-emerald-200" />
+            <h2 className="text-base font-bold">{t(lang, "addVillageTitle")}</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 p-4">
+          <div>
+            <label
+              htmlFor="add-village-district"
+              className="mb-1 block text-xs font-bold text-slate-700"
+            >
+              {t(lang, "districtLabel")} *
+            </label>
+            <select
+              id="add-village-district"
+              value={selectedDistrict}
+              onChange={(e) => {
+                setSelectedDistrict(e.target.value);
+                setError(null);
+              }}
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+            >
+              {districtOptions.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist}
+                </option>
+              ))}
+              <option value={CUSTOM_DISTRICT_SENTINEL}>
+                {t(lang, "customDistrictOption")}
+              </option>
+            </select>
+          </div>
+
+          {selectedDistrict === CUSTOM_DISTRICT_SENTINEL && (
+            <div>
+              <label
+                htmlFor="add-village-custom-dist"
+                className="mb-1 block text-xs font-bold text-slate-700"
+              >
+                {t(lang, "customDistrictPlaceholder")} *
+              </label>
+              <input
+                id="add-village-custom-dist"
+                type="text"
+                value={customDistrict}
+                onChange={(e) => {
+                  setCustomDistrict(e.target.value);
+                  setError(null);
+                }}
+                placeholder={t(lang, "customDistrictPlaceholder")}
+                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="add-village-name"
+              className="mb-1 block text-xs font-bold text-slate-700"
+            >
+              {t(lang, "villageNameLabel")} *
+            </label>
+            <input
+              id="add-village-name"
+              type="text"
+              value={villageName}
+              onChange={(e) => {
+                setVillageName(e.target.value);
+                setError(null);
+              }}
+              placeholder={t(lang, "villageNamePlaceholder")}
+              required
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+            <LocateFixed className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>
+              {lang === "hi"
+                ? "उपलब्ध होने पर वर्तमान GPS निर्देशांक सहेजे जाएंगे।"
+                : "Current GPS coordinates are saved if permission is available."}
+            </span>
+          </p>
+
+          {error && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="flex gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              {lang === "hi" ? "रद्द करें" : "Cancel"}
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-60"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <MapPinPlus className="h-4 w-4" />
+              )}
+              <span>
+                {saving ? t(lang, "savingVillageBtn") : t(lang, "saveVillageBtn")}
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

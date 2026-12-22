@@ -4,9 +4,10 @@ export type ActivityType =
   | "One to One Farmer Visit"
   | "One to One Retailer Visit"
   | "Demo / Commercial Hybrid Visit"
-  | "Group Activity";
+  | "PRESA RB 26"
+  | "POSA KH 26";
 
-export type ActivityMode = "farmer" | "retailer" | "group_activity";
+export type ActivityMode = "farmer" | "retailer" | "presa" | "posa";
 
 export interface ActivityTypeConfig {
   value: ActivityType;
@@ -14,12 +15,14 @@ export interface ActivityTypeConfig {
     | "activityFarmer"
     | "activityRetailer"
     | "activityDemo"
-    | "activityGroup";
+    | "activityPresa"
+    | "activityPosa";
   shortKey:
     | "activityFarmerShort"
     | "activityRetailerShort"
     | "activityDemoShort"
-    | "activityGroupShort";
+    | "activityPresaShort"
+    | "activityPosaShort";
   mode: ActivityMode;
 }
 
@@ -43,12 +46,47 @@ export const ACTIVITY_TYPES: ActivityTypeConfig[] = [
     mode: "farmer",
   },
   {
-    value: "Group Activity",
-    labelKey: "activityGroup",
-    shortKey: "activityGroupShort",
-    mode: "group_activity",
+    value: "PRESA RB 26",
+    labelKey: "activityPresa",
+    shortKey: "activityPresaShort",
+    mode: "presa",
+  },
+  {
+    value: "POSA KH 26",
+    labelKey: "activityPosa",
+    shortKey: "activityPosaShort",
+    mode: "posa",
   },
 ];
+
+/**
+ * Defensive filter ensuring retired legacy questions
+ * ("Number of LG packets sown?" and "Current Crop / Sowing Stage")
+ * never appear anywhere in /field across all segments or activity types.
+ */
+export function isExcludedLegacyFormField(field: {
+  field_key?: string | null;
+  label_en?: string | null;
+  label_hi?: string | null;
+}): boolean {
+  const key = String(field.field_key ?? "").trim().toLowerCase();
+  const en = String(field.label_en ?? "").trim().toLowerCase();
+  const hi = String(field.label_hi ?? "").trim().toLowerCase();
+  const combined = `${key} ${en} ${hi}`;
+
+  if (
+    combined.includes("number of lg packets sown") ||
+    combined.includes("lg packets sown") ||
+    combined.includes("lg_packets_sown") ||
+    combined.includes("current crop / sowing stage") ||
+    combined.includes("current crop") ||
+    combined.includes("sowing stage") ||
+    combined.includes("sowing_stage")
+  ) {
+    return true;
+  }
+  return false;
+}
 
 // PRESA (Rabi Campaign) & POSA (Kharif Campaign) under Group Activity
 export type GroupCampaign = "PRESA" | "POSA";
@@ -57,11 +95,11 @@ export const PRESA_ACTIVITY_TYPE_DB = "PRESA RB 26";
 export const POSA_ACTIVITY_TYPE_DB = "POSA KH 26";
 
 export const PRESA_MEETING_TYPES = [
-  "Group Meeting (GM - 1 to 24 Farmers)",
-  "Organised Farmer Meeting (OFM - 25)",
-  "Projector Meeting (PM - 30)",
-  "Big Farmer Meeting (BFM - 80)",
-  "Mega Farmer Meeting (MFM - 150)",
+  "Group Meeting (GM)",
+  "OFM",
+  "Projector Meeting (PM)",
+  "BFM",
+  "MFM",
 ] as const;
 
 export const POSA_MEETING_TYPES = [

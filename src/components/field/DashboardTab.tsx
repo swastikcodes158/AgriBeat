@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Award,
-  CalendarCheck2,
-  ClipboardPlus,
+  Activity,
+  FlaskConical,
   MapPin,
   MapPinOff,
+  Package,
   Plus,
   Sprout,
-  UserPlus,
+  Store,
+  Users,
 } from "lucide-react";
 import {
   fetchEmployeeDashboardData,
@@ -85,20 +86,21 @@ export function DashboardTab({
     [assignedVillages, visitedSet]
   );
 
-  const beatPct =
+  const coveredPct =
     assignedVillages.length > 0
       ? Math.round((visitedAssignedCount / assignedVillages.length) * 100)
       : 0;
 
-  const acreSharePct =
-    metrics && metrics.totalAcres > 0
-      ? Math.round((metrics.convertedAcres / metrics.totalAcres) * 100)
-      : 0;
+  const presaPosaTotal =
+    (metrics?.presaCount ?? 0) + (metrics?.posaCount ?? 0);
 
   const quickVillages = useMemo(
     () => sortVillagesAlphabetically(assignedVillages).slice(0, 6),
     [assignedVillages]
   );
+
+  // Keep totalPoints prop consumed gracefully for future badge use
+  void totalPoints;
 
   return (
     <div className="space-y-3.5 pb-6">
@@ -112,87 +114,152 @@ export function DashboardTab({
         <span>{t(lang, "dashStartCta")}</span>
       </button>
 
-      {/* 4 Personal KPI Cards */}
+      {/* Upgraded 2x3 Activity Breakdown KPI Grid */}
       <section className="grid grid-cols-2 gap-2.5">
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        {/* 1. Total Activities Taken */}
+        <article className="rounded-2xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50 to-white p-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-bold text-slate-500">
-              {t(lang, "dashTotalPoints")}
+            <span className="truncate text-[11px] font-bold text-emerald-900">
+              {t(lang, "dashTotalActivities")}
             </span>
-            <Award className="h-4 w-4 text-amber-500" />
+            <Activity className="h-4 w-4 shrink-0 text-emerald-700" />
           </div>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-800">
-            <OdometerNumber value={totalPoints} />
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-900">
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={metrics?.totalActivities ?? 0} />
+            )}
           </p>
-          <p className="text-[10px] font-medium text-slate-500">
-            {t(lang, "dashPointsSub")}
+          <p className="text-[10px] font-bold text-emerald-700">
+            {t(lang, "dashTodaySubPrefix")}:{" "}
+            {loadingMetrics && !metrics ? "…" : (metrics?.activitiesToday ?? 0)}
           </p>
         </article>
 
+        {/* 2. Farmer Visits */}
         <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-bold text-slate-500">
-              {t(lang, "dashTodaySurveys")}
+            <span className="truncate text-[11px] font-bold text-slate-500">
+              {t(lang, "dashFarmerVisits")}
             </span>
-            <ClipboardPlus className="h-4 w-4 text-sky-600" />
+            <Users className="h-4 w-4 shrink-0 text-teal-600" />
           </div>
           <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
             {loadingMetrics && !metrics ? (
               "…"
             ) : (
-              <OdometerNumber value={metrics?.surveysToday ?? 0} />
+              <OdometerNumber value={metrics?.farmerVisits ?? 0} />
             )}
           </p>
           <p className="text-[10px] font-medium text-slate-500">
-            {new Date().toLocaleDateString("en-IN", {
-              day: "2-digit",
-              month: "short",
-            })}
+            {t(lang, "dashFarmerVisitsSub")}
           </p>
         </article>
 
+        {/* 3. Retailer Visits */}
         <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-[11px] font-bold text-slate-500">
-              {t(lang, "dashBeatProgress")}
+              {t(lang, "dashRetailerVisits")}
             </span>
-            <CalendarCheck2 className="h-4 w-4 shrink-0 text-emerald-700" />
+            <Store className="h-4 w-4 shrink-0 text-sky-600" />
+          </div>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={metrics?.retailerVisits ?? 0} />
+            )}
+          </p>
+          <p className="text-[10px] font-medium text-slate-500">
+            {t(lang, "dashRetailerVisitsSub")}
+          </p>
+        </article>
+
+        {/* 4. Demo / Hybrid */}
+        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-1">
+            <span className="truncate text-[11px] font-bold text-slate-500">
+              {t(lang, "dashDemoVisits")}
+            </span>
+            <FlaskConical className="h-4 w-4 shrink-0 text-indigo-600" />
+          </div>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={metrics?.demoVisits ?? 0} />
+            )}
+          </p>
+          <p className="text-[10px] font-medium text-slate-500">
+            {t(lang, "dashDemoVisitsSub")}
+          </p>
+        </article>
+
+        {/* 5. PRESA & POSA */}
+        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-1">
+            <span className="truncate text-[11px] font-bold text-slate-500">
+              {t(lang, "dashPresaPosa")}
+            </span>
+            <Sprout className="h-4 w-4 shrink-0 text-amber-600" />
+          </div>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={presaPosaTotal} />
+            )}
+          </p>
+          <p className="truncate text-[10px] font-semibold text-slate-500">
+            PRESA: {metrics?.presaCount ?? 0} • POSA: {metrics?.posaCount ?? 0}
+          </p>
+        </article>
+
+        {/* 6. Villages Covered */}
+        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-1">
+            <span className="truncate text-[11px] font-bold text-slate-500">
+              {t(lang, "dashVillagesCovered")}
+            </span>
+            <MapPin className="h-4 w-4 shrink-0 text-emerald-700" />
           </div>
           <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
-            <OdometerNumber value={visitedAssignedCount} />
+            {loadingMetrics && !metrics ? (
+              "…"
+            ) : (
+              <OdometerNumber value={visitedAssignedCount} />
+            )}
             <span className="text-sm font-semibold text-slate-400">
               /{assignedVillages.length}
             </span>
           </p>
           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-emerald-600"
-              style={{ width: `${beatPct}%` }}
+              className="h-full rounded-full bg-emerald-600 transition-all"
+              style={{ width: `${coveredPct}%` }}
             />
           </div>
         </article>
-
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
-          <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-[11px] font-bold text-slate-500">
-              {t(lang, "dashConverted")}
-            </span>
-            <UserPlus className="h-4 w-4 shrink-0 text-indigo-600" />
-          </div>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
-            {loadingMetrics && !metrics ? (
-              "…"
-            ) : (
-              <OdometerNumber value={metrics?.convertedFarmersCount ?? 0} />
-            )}
-          </p>
-          <p className="truncate text-[10px] font-semibold text-emerald-700">
-            {acreSharePct}% • {t(lang, "dashTargetSub")}
-          </p>
-        </article>
       </section>
 
-      {/* Assigned Beat Villages Quick-Cards (Alphabetical, no day separators) */}
+      {/* Compact KH27 Planned Packets Summary Strip */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 shadow-2xs">
+        <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-950">
+          <Package className="h-4 w-4 text-emerald-700" />
+          {t(lang, "dashKh27PlannedSub")}
+        </span>
+        <span className="text-base font-extrabold tabular-nums text-emerald-900">
+          {loadingMetrics && !metrics ? (
+            "…"
+          ) : (
+            <OdometerNumber value={metrics?.kh27PlannedPktsTotal ?? 0} />
+          )}
+        </span>
+      </div>
+
+      {/* Assigned Villages Quick-Cards (Alphabetical, no day separators) */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 bg-emerald-50/70 px-3.5 py-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950">
@@ -252,7 +319,7 @@ export function DashboardTab({
         )}
       </section>
 
-      {/* My Recent Surveys Today */}
+      {/* My Recent Activities Today */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">

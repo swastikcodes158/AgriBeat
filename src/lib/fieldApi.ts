@@ -1,4 +1,5 @@
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
+import { isExcludedLegacyFormField } from "@/lib/fieldConstants";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   Activity,
@@ -36,6 +37,55 @@ export async function fetchFieldVillages(
   }
 
   return (data ?? []) as VillageBeat[];
+}
+
+export interface AddFieldVillageInput {
+  companyId: string;
+  empId: string;
+  district: string;
+  villageName: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export async function addFieldVillage(
+  input: AddFieldVillageInput
+): Promise<VillageBeat> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("add_field_village", {
+    p_company_id: input.companyId,
+    p_emp_id: input.empId,
+    p_region: REGION_NAME,
+    p_district: input.district.trim(),
+    p_village_name: input.villageName.trim(),
+    p_lat: input.lat,
+    p_lng: input.lng,
+  });
+
+  if (error) {
+    throw new Error(error.message || "Failed to add new village.");
+  }
+
+  let village: VillageBeat | null = null;
+  if (Array.isArray(data) && data[0] && typeof data[0] === "object") {
+    village = data[0] as VillageBeat;
+  } else if (data && typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.error === "string" && obj.error.trim()) {
+      throw new Error(obj.error.trim());
+    }
+    if (obj.village && typeof obj.village === "object") {
+      village = obj.village as VillageBeat;
+    } else if ("id" in obj && "village_name" in obj) {
+      village = data as VillageBeat;
+    }
+  }
+
+  if (!village) {
+    throw new Error("Village was saved but could not be read back from the server.");
+  }
+
+  return village;
 }
 
 export async function fetchFarmersForVillage(
@@ -142,7 +192,9 @@ export async function fetchActiveFormFields(
     .order("sort_order", { ascending: true });
 
   if (!error) {
-    return (data ?? []) as unknown as FormField[];
+    return ((data ?? []) as unknown as FormField[]).filter(
+      (f) => !isExcludedLegacyFormField(f)
+    );
   }
 
   // Fallback if farmer_segment column isn't added yet
@@ -158,7 +210,9 @@ export async function fetchActiveFormFields(
     throw new Error(`Failed to load form fields: ${fallback.error.message}`);
   }
 
-  return (fallback.data ?? []) as unknown as FormField[];
+  return ((fallback.data ?? []) as unknown as FormField[]).filter(
+    (f) => !isExcludedLegacyFormField(f)
+  );
 }
 
 export interface SaveFarmerInput {
@@ -373,6 +427,7 @@ export async function fetchAllActiveFormFields(
 
   const grouped: Record<string, FormField[]> = {};
   for (const field of rows) {
+    if (isExcludedLegacyFormField(field)) continue;
     const list = grouped[field.activity_type] ?? [];
     list.push(field);
     grouped[field.activity_type] = list;
@@ -391,11 +446,15 @@ export interface RecentSurveyDisplay {
 }
 
 export interface EmployeeDashboardMetrics {
-  surveysToday: number;
+  totalActivities: number;
+  activitiesToday: number;
+  farmerVisits: number;
+  retailerVisits: number;
+  demoVisits: number;
+  presaCount: number;
+  posaCount: number;
   visitedVillageIds: string[];
-  convertedFarmersCount: number;
-  convertedAcres: number;
-  totalAcres: number;
+  kh27PlannedPktsTotal: number;
   recentToday: RecentSurveyDisplay[];
 }
 
@@ -406,28 +465,8 @@ export async function fetchEmployeeDashboardData(
 ): Promise<EmployeeDashboardMetrics> {
   const supabase = getSupabaseClient();
   const todayIso = getLocalIsoDate();
-  const weekStart = new Date();
-  weekStart.setDate(weekStart.getDate() - 6);
-  const weekStartIso = `${weekStart.getFullYear()}-${String(
-    weekStart.getMonth() + 1
-  ).padStart(2, "0")}-${String(weekStart.getDate()).padStart(2, "0")}`;
 
-  const { data: actData, error } = await supabase
-    .from("activities")
-    .select(
-      "id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, village_id, gps_verified, activity_date"
-    )
-    .eq("company_id", companyId)
-    .eq("emp_id", empId)
-    .gte("activity_date", weekStartIso)
-    .order("activity_date", { ascending: false })
-    .limit(500);
-
-  if (error) {
-    throw new Error(`Failed to load dashboard activities: ${error.message}`);
-  }
-
-  const activities = (actData ?? []) as Array<{
+  type ActivityRow = {
     id: string;
     activity_type: string;
     sub_type: string | null;
@@ -438,69 +477,111 @@ export async function fetchEmployeeDashboardData(
     village_id: string | null;
     gps_verified: boolean | null;
     activity_date: string;
-  }>;
+  };
 
-  const todayRows = activities.filter(
-    (a) => String(a.activity_date).slice(0, 10) === todayIso
-  );
-  const visitedVillageIds = Array.from(
-    new Set(activities.map((a) => a.village_id).filter(Boolean) as string[])
-  );
+  // Paginate through all activities logged by this employee for accurate lifetime KPIs
+  const activities: ActivityRow[] = [];
+  const pageSize = 1000;
+  const maxRows = 10000;
 
-  // Lookup farmer/retailer names + acreage conversion metrics
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const { data: actData, error } = await supabase
+      .from("activities")
+      .select(
+        "id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, village_id, gps_verified, activity_date"
+      )
+      .eq("company_id", companyId)
+      .eq("emp_id", empId)
+      .order("activity_date", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(`Failed to load dashboard activities: ${error.message}`);
+    }
+
+    const batch = (actData ?? []) as ActivityRow[];
+    activities.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+
+  let farmerVisits = 0;
+  let retailerVisits = 0;
+  let demoVisits = 0;
+  let presaCount = 0;
+  let posaCount = 0;
+
+  const visitedSet = new Set<string>();
+  const todayRows: ActivityRow[] = [];
+
+  for (const a of activities) {
+    if (a.village_id) visitedSet.add(a.village_id);
+    if (String(a.activity_date).slice(0, 10) === todayIso) {
+      todayRows.push(a);
+    }
+
+    const type = String(a.activity_type ?? "").trim();
+    if (type === "One to One Farmer Visit") farmerVisits += 1;
+    else if (type === "One to One Retailer Visit") retailerVisits += 1;
+    else if (type === "Demo / Commercial Hybrid Visit") demoVisits += 1;
+    else if (type === "PRESA RB 26") presaCount += 1;
+    else if (type === "POSA KH 26") posaCount += 1;
+  }
+
+  // Sum KH27 planned packets across mapped farmers in the employee's assigned villages
+  let kh27PlannedPktsTotal = 0;
+  const assignedVillageIds = villages.map((v) => v.id).filter(Boolean);
+  if (assignedVillageIds.length > 0) {
+    const chunkSize = 100;
+    for (let i = 0; i < assignedVillageIds.length; i += chunkSize) {
+      const chunk = assignedVillageIds.slice(i, i + chunkSize);
+      const { data: fPkts } = await supabase
+        .from("farmers")
+        .select("kh27_planned_pkts")
+        .eq("company_id", companyId)
+        .in("village_id", chunk)
+        .limit(5000);
+      for (const row of fPkts ?? []) {
+        kh27PlannedPktsTotal += Math.max(0, Number(row.kh27_planned_pkts ?? 0));
+      }
+    }
+  }
+
+  // Lookup farmer/retailer names only for today's recent list (fast on mobile 4G)
+  const recentSlice = todayRows.slice(0, 20);
   const farmerIds = Array.from(
-    new Set(activities.map((a) => a.farmer_id).filter(Boolean) as string[])
+    new Set(recentSlice.map((a) => a.farmer_id).filter(Boolean) as string[])
   );
   const retailerIds = Array.from(
-    new Set(todayRows.map((a) => a.retailer_id).filter(Boolean) as string[])
+    new Set(recentSlice.map((a) => a.retailer_id).filter(Boolean) as string[])
   );
 
-  const farmerMap = new Map<string, Farmer>();
+  const farmerNameMap = new Map<string, string>();
   if (farmerIds.length > 0) {
     const { data: fData } = await supabase
       .from("farmers")
-      .select(
-        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
-      )
-      .in("id", farmerIds.slice(0, 500));
-    for (const f of (fData ?? []) as Farmer[]) {
-      farmerMap.set(f.id, f);
+      .select("id, name")
+      .in("id", farmerIds);
+    for (const f of fData ?? []) {
+      farmerNameMap.set(f.id, f.name);
     }
   }
 
-  const retailerMap = new Map<string, Retailer>();
+  const retailerNameMap = new Map<string, string>();
   if (retailerIds.length > 0) {
     const { data: rData } = await supabase
       .from("retailers")
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
-      .in("id", retailerIds.slice(0, 200));
-    for (const r of (rData ?? []) as Retailer[]) {
-      retailerMap.set(r.id, r);
-    }
-  }
-
-  let convertedFarmersCount = 0;
-  let convertedAcres = 0;
-  let totalAcres = 0;
-  for (const f of farmerMap.values()) {
-    const ac = Math.max(0, Number(f.total_acres ?? 0));
-    totalAcres += ac;
-    const isConverted =
-      (Number(f.kh26_pkts ?? 0) === 0 && Number(f.kh27_planned_pkts ?? 0) > 0) ||
-      String(f.user_status ?? "").toLowerCase().includes("user farmer");
-    if (isConverted) {
-      convertedFarmersCount++;
-      convertedAcres += ac;
+      .select("id, firm_name")
+      .in("id", retailerIds);
+    for (const r of rData ?? []) {
+      retailerNameMap.set(r.id, r.firm_name);
     }
   }
 
   const villageNameMap = new Map(villages.map((v) => [v.id, v.village_name]));
-  const recentToday: RecentSurveyDisplay[] = todayRows.slice(0, 20).map((a) => {
-    const farmer = a.farmer_id ? farmerMap.get(a.farmer_id) : undefined;
-    const retailer = a.retailer_id ? retailerMap.get(a.retailer_id) : undefined;
+  const recentToday: RecentSurveyDisplay[] = recentSlice.map((a) => {
     const subjectName =
-      farmer?.name ||
-      retailer?.firm_name ||
+      (a.farmer_id ? farmerNameMap.get(a.farmer_id) : undefined) ||
+      (a.retailer_id ? retailerNameMap.get(a.retailer_id) : undefined) ||
       a.sub_type ||
       a.hybrid_name ||
       a.activity_type;
@@ -519,11 +600,15 @@ export async function fetchEmployeeDashboardData(
   });
 
   return {
-    surveysToday: todayRows.length,
-    visitedVillageIds,
-    convertedFarmersCount,
-    convertedAcres: Number(convertedAcres.toFixed(1)),
-    totalAcres: Number(totalAcres.toFixed(1)),
+    totalActivities: activities.length,
+    activitiesToday: todayRows.length,
+    farmerVisits,
+    retailerVisits,
+    demoVisits,
+    presaCount,
+    posaCount,
+    visitedVillageIds: Array.from(visitedSet),
+    kh27PlannedPktsTotal,
     recentToday,
   };
 }

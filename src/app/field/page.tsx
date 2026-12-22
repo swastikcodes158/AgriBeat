@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PasswordModal } from "@/components/PasswordModal";
+import { AddVillageModal } from "@/components/field/AddVillageModal";
 import { BottomNav, type FieldTab } from "@/components/field/BottomNav";
 import { DashboardTab } from "@/components/field/DashboardTab";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -49,6 +50,7 @@ function FieldAppContent({
   const [activeTab, setActiveTab] = useState<FieldTab>("dashboard");
   const [dashboardRefreshToken, setDashboardRefreshToken] = useState(0);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showAddVillageModal, setShowAddVillageModal] = useState(false);
 
   // Network & Offline Sync Queue state
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -62,14 +64,13 @@ function FieldAppContent({
   );
   const [pointsPulse, setPointsPulse] = useState(false);
 
-  // Beat villages & cached form_fields
+  // Assigned villages & cached form_fields (allMpsrVillages kept only for district options in AddVillageModal)
   const [assignedVillages, setAssignedVillages] = useState<VillageBeat[]>([]);
   const [allMpsrVillages, setAllMpsrVillages] = useState<VillageBeat[]>([]);
   const [cachedFieldsByActivity, setCachedFieldsByActivity] = useState<
     Record<string, FormField[]>
   >({});
   const [villagesLoading, setVillagesLoading] = useState(true);
-  const [showAllMpsr, setShowAllMpsr] = useState(false);
   const [selectedVillageId, setSelectedVillageId] = useState("");
 
   // Toast & Checkmark Draw overlay feedback
@@ -201,12 +202,6 @@ function FieldAppContent({
         setAssignedVillages(cached.assignedVillages);
         setAllMpsrVillages(cached.allMpsrVillages);
         setCachedFieldsByActivity(cached.formFieldsByActivity);
-        if (
-          cached.assignedVillages.length === 0 &&
-          cached.allMpsrVillages.length > 0
-        ) {
-          setShowAllMpsr(true);
-        }
         setVillagesLoading(false);
       }
 
@@ -231,9 +226,6 @@ function FieldAppContent({
           setAssignedVillages(assigned);
           setAllMpsrVillages(all);
           setCachedFieldsByActivity(formFieldsByActivity);
-          if (assigned.length === 0 && all.length > 0) {
-            setShowAllMpsr(true);
-          }
 
           saveCachedDirectory({
             companyId: company.id,
@@ -280,8 +272,38 @@ function FieldAppContent({
     }
   }
 
+  function handleVillageAdded(newVillage: VillageBeat) {
+    setAssignedVillages((prev) =>
+      prev.some((v) => v.id === newVillage.id) ? prev : [...prev, newVillage]
+    );
+    setAllMpsrVillages((prev) =>
+      prev.some((v) => v.id === newVillage.id) ? prev : [...prev, newVillage]
+    );
+    const cached = loadCachedDirectory(company.id, employee.id);
+    if (cached) {
+      saveCachedDirectory({
+        ...cached,
+        updatedAt: new Date().toISOString(),
+        assignedVillages: cached.assignedVillages.some((v) => v.id === newVillage.id)
+          ? cached.assignedVillages
+          : [...cached.assignedVillages, newVillage],
+        allMpsrVillages: cached.allMpsrVillages.some((v) => v.id === newVillage.id)
+          ? cached.allMpsrVillages
+          : [...cached.allMpsrVillages, newVillage],
+      });
+    }
+    setSelectedVillageId(newVillage.id);
+    setShowAddVillageModal(false);
+    handleShowToast({
+      kind: "saved",
+      gpsVerified:
+        typeof newVillage.lat === "number" && typeof newVillage.lng === "number",
+      distanceKm: null,
+      gpsReason: "",
+    });
+  }
+
   function handleStartSurveyInVillage(villageId: string) {
-    setShowAllMpsr(false);
     setSelectedVillageId(villageId);
     setActiveTab("survey");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -347,35 +369,24 @@ function FieldAppContent({
           />
         )}
 
-        {/* Keep New Survey mounted to preserve in-progress entries across tabs */}
+        {/* Keep New Activity mounted to preserve in-progress entries across tabs */}
         <div className={activeTab === "survey" ? "block" : "hidden"}>
           <NewSurveyTab
             employee={employee}
             company={company}
             assignedVillages={assignedVillages}
-            allMpsrVillages={allMpsrVillages}
             villagesLoading={villagesLoading}
             selectedVillageId={selectedVillageId}
-            showAllMpsr={showAllMpsr}
             currentPoints={totalPoints}
             isOnline={isOnline}
             cachedFieldsByActivity={cachedFieldsByActivity}
             lang={lang}
             onSelectVillage={setSelectedVillageId}
-            onToggleAllMpsr={(next) => {
-              setShowAllMpsr(next);
-              const targetList = next ? allMpsrVillages : assignedVillages;
-              if (
-                selectedVillageId &&
-                !targetList.some((v) => v.id === selectedVillageId)
-              ) {
-                setSelectedVillageId("");
-              }
-            }}
             onPointsUpdated={handlePointsUpdated}
             onPendingChanged={refreshPendingCount}
             onSurveySubmitted={() => setDashboardRefreshToken((n) => n + 1)}
             onToast={handleShowToast}
+            onOpenAddVillage={() => setShowAddVillageModal(true)}
           />
         </div>
 
@@ -387,6 +398,7 @@ function FieldAppContent({
             loading={villagesLoading}
             lang={lang}
             onStartSurveyInVillage={handleStartSurveyInVillage}
+            onOpenAddVillage={() => setShowAddVillageModal(true)}
           />
         )}
 
@@ -408,6 +420,17 @@ function FieldAppContent({
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
       />
+
+      {showAddVillageModal && (
+        <AddVillageModal
+          companyId={company.id}
+          empId={employee.id}
+          existingVillages={allMpsrVillages}
+          lang={lang}
+          onClose={() => setShowAddVillageModal(false)}
+          onAdded={handleVillageAdded}
+        />
+      )}
 
       {showPasswordModal && (
         <PasswordModal

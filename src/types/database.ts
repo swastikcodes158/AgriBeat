@@ -273,6 +273,26 @@ export type Database = {
           | Employee[]
           | null;
       };
+      add_field_village: {
+        Args: {
+          p_company_id: string;
+          p_emp_id: string;
+          p_region: string;
+          p_district: string;
+          p_village_name: string;
+          p_lat: number | null;
+          p_lng: number | null;
+        };
+        Returns:
+          | {
+              village?: VillageBeat | null;
+              error?: string | null;
+              [key: string]: unknown;
+            }
+          | VillageBeat
+          | VillageBeat[]
+          | null;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

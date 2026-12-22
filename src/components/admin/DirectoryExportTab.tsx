@@ -126,7 +126,7 @@ export function DirectoryExportTab({
           "User Status",
           "KH26 Pkts",
           "KH27 Planned Pkts",
-          "Total Surveys",
+          "Total Activities",
           "Last Visited At",
         ],
         filteredFarmers.map((f) => {
@@ -155,7 +155,7 @@ export function DirectoryExportTab({
           "Village",
           "District",
           "KH27 Sales Plan",
-          "Total Surveys",
+          "Total Activities",
           "Last Visited At",
         ],
         filteredRetailers.map((r) => {
@@ -273,7 +273,7 @@ export function DirectoryExportTab({
                       onClick={toggleSort}
                       className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
                     >
-                      <span>Total Surveys</span>
+                      <span>Total Activities</span>
                       <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
                     </button>
                   </th>
@@ -364,7 +364,7 @@ export function DirectoryExportTab({
                       onClick={toggleSort}
                       className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
                     >
-                      <span>Total Surveys</span>
+                      <span>Total Activities</span>
                       <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
                     </button>
                   </th>
