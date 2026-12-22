@@ -24,6 +24,7 @@ import type { Employee } from "@/types/database";
 interface PasswordModalProps {
   mode: "admin_reset" | "self_change";
   employee: Employee;
+  actorId: string;
   onClose: () => void;
   onSuccess?: (message: string) => void;
 }
@@ -31,6 +32,7 @@ interface PasswordModalProps {
 export function PasswordModal({
   mode,
   employee,
+  actorId,
   onClose,
   onSuccess,
 }: PasswordModalProps) {
@@ -63,7 +65,7 @@ export function PasswordModal({
     }
 
     setSubmitting(true);
-    const result = await setEmployeePassword(employee.id, newPassword);
+    const result = await setEmployeePassword(employee.id, newPassword, actorId);
     setSubmitting(false);
 
     if (!result.ok) {

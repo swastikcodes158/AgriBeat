@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LogIn } from "lucide-react";
-import { clearSession, readSession, verifyStoredSession } from "@/lib/auth";
+import {
+  clearServerSessionCookie,
+  clearSession,
+  readSession,
+  verifyStoredSession,
+} from "@/lib/auth";
 import {
   clearAuthSnapshot,
   isLikelyNetworkError,
@@ -77,7 +82,9 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
       if (isManualRecheck) setRechecking(false);
 
       if (result.kind === "none") {
+        clearSession();
         clearAuthSnapshot();
+        await clearServerSessionCookie();
         setState({ status: "unauthenticated" });
         router.replace("/");
         return;
@@ -106,12 +113,12 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
       }
 
       if (result.kind === "gate") {
+        // Immediately sign out revoked/terminated/blocked/expired users and redirect to /
+        clearSession();
         clearAuthSnapshot();
-        setState({
-          status: "gate",
-          employee: result.employee,
-          rpcWarning: result.rpcWarning,
-        });
+        await clearServerSessionCookie();
+        setState({ status: "unauthenticated" });
+        router.replace("/");
         return;
       }
 
@@ -143,7 +150,9 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
   function handleLogout() {
     clearSession();
     clearAuthSnapshot();
-    router.replace("/");
+    void clearServerSessionCookie().finally(() => {
+      router.replace("/");
+    });
   }
 
   if (state.status === "loading" || state.status === "unauthenticated") {

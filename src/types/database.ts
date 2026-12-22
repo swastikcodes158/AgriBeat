@@ -235,10 +235,27 @@ export type Database = {
         };
         Returns: Employee | Employee[] | null;
       };
+      verify_employee_session: {
+        Args: {
+          p_emp_id: string;
+        };
+        Returns:
+          | {
+              employee?: Employee | null;
+              valid?: boolean;
+              active?: boolean;
+              error?: string | null;
+              [key: string]: unknown;
+            }
+          | Employee
+          | Employee[]
+          | null;
+      };
       set_employee_password: {
         Args: {
           p_emp_id: string;
           p_new_password: string;
+          p_actor_id?: string;
         };
         Returns: unknown;
       };

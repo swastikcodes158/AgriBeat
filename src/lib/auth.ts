@@ -93,6 +93,9 @@ function extractSingleEmployee(data: unknown): Employee | null {
   }
   if (typeof data === "object") {
     const obj = data as Record<string, unknown>;
+    if (obj.valid === false || obj.active === false) {
+      return null;
+    }
     // Handle RPC response shape: { employee: { ... } }
     if (obj.employee && typeof obj.employee === "object") {
       const emp = obj.employee as Record<string, unknown>;
@@ -106,6 +109,56 @@ function extractSingleEmployee(data: unknown): Employee | null {
     }
   }
   return null;
+}
+
+export async function createServerSessionCookie(
+  employee: Pick<Employee, "id" | "company_id" | "designation" | "access_status">
+): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  if (typeof window === "undefined") {
+    return { ok: true };
+  }
+  try {
+    const res = await fetch("/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: employee.id,
+        company_id: employee.company_id,
+        designation: employee.designation,
+        access_status: employee.access_status,
+      }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      return {
+        ok: false,
+        status: res.status,
+        message: body?.error || "Failed to create secure server session cookie.",
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      message:
+        err instanceof Error
+          ? err.message
+          : "Network error creating server session cookie.",
+    };
+  }
+}
+
+export async function clearServerSessionCookie(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    await fetch("/api/auth/session", {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+  } catch {
+    // Ignore offline errors when clearing cookie client-side
+  }
 }
 
 function extractRpcErrorMessage(data: unknown): string | null {
@@ -388,7 +441,18 @@ export async function loginWithMobilePassword(
       }
     }
 
-    return evaluateEmployeeAccess(fullEmployee, company, rpcWarning);
+    const evaluated = evaluateEmployeeAccess(fullEmployee, company, rpcWarning);
+    if (evaluated.kind === "active") {
+      const cookieRes = await createServerSessionCookie(evaluated.employee);
+      if (!cookieRes.ok) {
+        clearSession();
+        return {
+          kind: "error",
+          message: cookieRes.message,
+        };
+      }
+    }
+    return evaluated;
   } catch (err) {
     console.error("Login exception:", err);
     return {
@@ -400,7 +464,7 @@ export async function loginWithMobilePassword(
 
 /**
  * Re-verifies an already authenticated session stored in localStorage
- * without needing or storing the user's plaintext password.
+ * live against Supabase RPC `verify_employee_session`.
  */
 export async function verifyStoredSession(): Promise<LoginResult | { kind: "none" }> {
   const session = readSession();
@@ -417,12 +481,9 @@ export async function verifyStoredSession(): Promise<LoginResult | { kind: "none
     const rpcExpiry = await runExpireTemporaryEmployees();
     const rpcWarning = rpcExpiry.ok ? undefined : rpcExpiry.warning;
 
-    const { data, error } = await supabase
-      .from("employees")
-      .select(EMPLOYEE_COLUMNS)
-      .eq("company_id", company.id)
-      .eq("id", session.emp_id)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc("verify_employee_session", {
+      p_emp_id: session.emp_id,
+    });
 
     if (error) {
       return {
@@ -431,12 +492,51 @@ export async function verifyStoredSession(): Promise<LoginResult | { kind: "none
       };
     }
 
-    if (!data) {
+    const rpcErr = extractRpcErrorMessage(data);
+    if (rpcErr) {
       clearSession();
+      await clearServerSessionCookie();
       return { kind: "none" };
     }
 
-    return evaluateEmployeeAccess(data as Employee, company, rpcWarning);
+    // Handle explicit `{ valid: false }` or `{ active: false }` payloads
+    if (
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      ((data as Record<string, unknown>).valid === false ||
+        (data as Record<string, unknown>).active === false)
+    ) {
+      clearSession();
+      await clearServerSessionCookie();
+      return { kind: "none" };
+    }
+
+    const verifiedEmp = extractSingleEmployee(data);
+    if (!verifiedEmp) {
+      clearSession();
+      await clearServerSessionCookie();
+      return { kind: "none" };
+    }
+
+    // Refresh full employee record if permitted by RLS, keeping verified status intact
+    let fullEmployee = verifiedEmp;
+    if (verifiedEmp.id) {
+      const { data: refreshed } = await supabase
+        .from("employees")
+        .select(EMPLOYEE_COLUMNS)
+        .eq("company_id", company.id)
+        .eq("id", verifiedEmp.id)
+        .maybeSingle();
+      if (refreshed) {
+        fullEmployee = {
+          ...(refreshed as Employee),
+          access_status: verifiedEmp.access_status ?? (refreshed as Employee).access_status,
+        };
+      }
+    }
+
+    return evaluateEmployeeAccess(fullEmployee, company, rpcWarning);
   } catch (err) {
     return {
       kind: "error",
@@ -555,10 +655,12 @@ export async function registerEmployeeWithPassword(
 
 /**
  * Sets or resets an employee's password via Supabase RPC `set_employee_password`.
+ * Passes `p_actor_id` for server-side audit & authorization enforcement.
  */
 export async function setEmployeePassword(
   empId: string,
-  newPassword: string
+  newPassword: string,
+  actorId?: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!isSupabaseConfigured()) {
     return { ok: false, message: getSupabaseConfigHint() };
@@ -576,6 +678,7 @@ export async function setEmployeePassword(
     const { error } = await supabase.rpc("set_employee_password", {
       p_emp_id: empId,
       p_new_password: newPassword,
+      ...(actorId ? { p_actor_id: actorId } : {}),
     });
 
     if (error) {
@@ -739,7 +842,18 @@ export async function claimEmployeeProfile(
       }
     }
 
-    return evaluateEmployeeAccess(fullEmployee, company);
+    const evaluated = evaluateEmployeeAccess(fullEmployee, company);
+    if (evaluated.kind === "active") {
+      const cookieRes = await createServerSessionCookie(evaluated.employee);
+      if (!cookieRes.ok) {
+        clearSession();
+        return {
+          kind: "error",
+          message: cookieRes.message,
+        };
+      }
+    }
+    return evaluated;
   } catch (err) {
     console.error("claimEmployeeProfile exception:", err);
     return {

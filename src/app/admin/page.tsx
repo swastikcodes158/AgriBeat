@@ -456,6 +456,7 @@ function AdminDashboardContent({
         <PasswordModal
           mode="admin_reset"
           employee={resetPasswordEmployee}
+          actorId={employee.id}
           onClose={() => setResetPasswordEmployee(null)}
           onSuccess={(message) => setBannerNotice(message)}
         />
@@ -465,6 +466,7 @@ function AdminDashboardContent({
         <PasswordModal
           mode="self_change"
           employee={employee}
+          actorId={employee.id}
           onClose={() => setShowSelfPasswordModal(false)}
           onSuccess={(message) => setBannerNotice(message)}
         />

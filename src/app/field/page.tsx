@@ -436,6 +436,7 @@ function FieldAppContent({
         <PasswordModal
           mode="self_change"
           employee={employee}
+          actorId={employee.id}
           onClose={() => setShowPasswordModal(false)}
           onSuccess={() =>
             handleShowToast({
