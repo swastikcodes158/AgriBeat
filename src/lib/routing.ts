@@ -36,8 +36,13 @@ export function isAdminDesignation(designation: string | null | undefined): bool
   return isZonalHeadDesignation(designation);
 }
 
+/**
+ * Route immediately on login / activation:
+ * ONLY ZONAL_HEAD lands directly on /admin.
+ * All other active designations (TBM, SO_SA, FS, FA, FA_TEMP) land on /field.
+ */
 export function getHomeRouteForEmployee(employee: Pick<Employee, "designation">): "/admin" | "/field" {
-  return canAccessAdminDashboard(employee.designation) ? "/admin" : "/field";
+  return isZonalHeadDesignation(employee.designation) ? "/admin" : "/field";
 }
 
 export function normalizeAccessStatus(status: string | null | undefined): string {

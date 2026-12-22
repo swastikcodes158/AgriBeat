@@ -1,8 +1,10 @@
 "use client";
 
-import { Award, Clock, KeyRound, LogOut, Sprout } from "lucide-react";
+import Link from "next/link";
+import { Award, Clock, KeyRound, LayoutDashboard, LogOut, Sprout } from "lucide-react";
 import { getTempDaysLeft } from "@/lib/adminConstants";
 import { t, type Lang } from "@/lib/i18n";
+import { canAccessAdminDashboard } from "@/lib/routing";
 import type { Employee } from "@/types/database";
 
 interface FieldHeaderProps {
@@ -39,6 +41,17 @@ export function FieldHeader({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canAccessAdminDashboard(employee.designation) && (
+              <Link
+                href="/admin"
+                title="Open Team Console (/admin)"
+                className="hidden items-center gap-1 rounded-lg bg-amber-400 px-2 py-1 text-[11px] font-extrabold text-emerald-950 shadow-xs transition hover:bg-amber-300 lg:inline-flex"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                <span>Team Console</span>
+              </Link>
+            )}
+
             {/* Instant EN | हिंदी toggle */}
             <div
               role="group"

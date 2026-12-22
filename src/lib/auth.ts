@@ -112,28 +112,24 @@ function extractSingleEmployee(data: unknown): Employee | null {
 }
 
 export async function createServerSessionCookie(
-  employee: Pick<Employee, "id" | "company_id" | "designation" | "access_status">
+  _employee?: Pick<Employee, "id" | "company_id" | "designation" | "access_status">
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  void _employee;
   if (typeof window === "undefined") {
     return { ok: true };
   }
   try {
+    // Refreshes an already authenticated cookie; never sends an untrusted employee id
     const res = await fetch("/api/auth/session", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: employee.id,
-        company_id: employee.company_id,
-        designation: employee.designation,
-        access_status: employee.access_status,
-      }),
+      credentials: "same-origin",
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
       return {
         ok: false,
         status: res.status,
-        message: body?.error || "Failed to create secure server session cookie.",
+        message: body?.error || "Failed to refresh secure server session cookie.",
       };
     }
     return { ok: true };
@@ -144,7 +140,7 @@ export async function createServerSessionCookie(
       message:
         err instanceof Error
           ? err.message
-          : "Network error creating server session cookie.",
+          : "Network error refreshing server session cookie.",
     };
   }
 }
@@ -359,7 +355,8 @@ export function sortDemoEmployees(employees: Employee[]): Employee[] {
 }
 
 /**
- * Primary login using Supabase RPC `login_with_mobile_password({ p_mobile, p_password })`.
+ * Primary login authenticated strictly server-side via POST /api/auth/login
+ * (which calls Supabase RPC `login_with_mobile_password` and mints the signed HttpOnly cookie).
  * Passwords are NEVER saved in localStorage.
  */
 export async function loginWithMobilePassword(
@@ -370,7 +367,6 @@ export async function loginWithMobilePassword(
     return { kind: "error", message: getSupabaseConfigHint() };
   }
 
-  // Strictly clean to 10-digit Indian mobile (stripping spaces and +91) and trim password
   const cleanMobile = normalizeMobileInput(rawMobile);
   const cleanPassword = rawPassword.trim();
 
@@ -389,70 +385,42 @@ export async function loginWithMobilePassword(
   }
 
   try {
-    const supabase = getSupabaseClient();
-    const company = await getLimagrainCompany();
-
-    // Run expiry check before evaluating login access
-    const rpcExpiry = await runExpireTemporaryEmployees();
-    const rpcWarning = rpcExpiry.ok ? undefined : rpcExpiry.warning;
-
-    // Call Supabase RPC with exact parameter names p_mobile and p_password
-    const { data, error } = await supabase.rpc("login_with_mobile_password", {
-      p_mobile: cleanMobile,
-      p_password: cleanPassword,
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mobile: cleanMobile,
+        password: cleanPassword,
+      }),
     });
 
-    if (error) {
-      console.error("login_with_mobile_password RPC error:", error);
+    const payload = (await res.json().catch(() => null)) as {
+      employee?: Employee;
+      company?: Company;
+      rpcWarning?: string;
+      error?: string;
+    } | null;
+
+    if (!res.ok) {
       return {
         kind: "error",
-        message: error.message || "RPC error while signing in.",
+        message: payload?.error || "Invalid mobile number or password.",
       };
     }
 
-    // Surface explicit RPC payload error message (e.g., "Invalid mobile number or password")
-    const rpcDataError = extractRpcErrorMessage(data);
-    if (rpcDataError) {
+    if (!payload?.employee || !payload?.company) {
       return {
         kind: "error",
-        message: rpcDataError,
+        message: "Unexpected login response from server.",
       };
     }
 
-    const employee = extractSingleEmployee(data);
-    if (!employee) {
-      console.error("Unexpected login_with_mobile_password payload:", data);
-      return {
-        kind: "error",
-        message: "Invalid mobile number or password.",
-      };
-    }
-
-    // Keep full employee row (fallback to RPC object if direct SELECT is RLS-restricted)
-    let fullEmployee = employee;
-    if (employee.id) {
-      const { data: refreshed } = await supabase
-        .from("employees")
-        .select(EMPLOYEE_COLUMNS)
-        .eq("id", employee.id)
-        .maybeSingle();
-      if (refreshed) {
-        fullEmployee = refreshed as Employee;
-      }
-    }
-
-    const evaluated = evaluateEmployeeAccess(fullEmployee, company, rpcWarning);
-    if (evaluated.kind === "active") {
-      const cookieRes = await createServerSessionCookie(evaluated.employee);
-      if (!cookieRes.ok) {
-        clearSession();
-        return {
-          kind: "error",
-          message: cookieRes.message,
-        };
-      }
-    }
-    return evaluated;
+    return evaluateEmployeeAccess(
+      payload.employee,
+      payload.company,
+      payload.rpcWarning
+    );
   } catch (err) {
     console.error("Login exception:", err);
     return {
@@ -654,18 +622,15 @@ export async function registerEmployeeWithPassword(
 }
 
 /**
- * Sets or resets an employee's password via Supabase RPC `set_employee_password`.
- * Passes `p_actor_id` for server-side audit & authorization enforcement.
+ * Sets or resets an employee's password strictly through server-side POST /api/auth/password.
+ * The server derives `p_actor_id` from the verified HttpOnly session cookie.
  */
 export async function setEmployeePassword(
   empId: string,
   newPassword: string,
-  actorId?: string
+  _actorId?: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!isSupabaseConfigured()) {
-    return { ok: false, message: getSupabaseConfigHint() };
-  }
-
+  void _actorId;
   if (!newPassword || newPassword.length < MIN_PASSWORD_LENGTH) {
     return {
       ok: false,
@@ -674,17 +639,24 @@ export async function setEmployeePassword(
   }
 
   try {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.rpc("set_employee_password", {
-      p_emp_id: empId,
-      p_new_password: newPassword,
-      ...(actorId ? { p_actor_id: actorId } : {}),
+    const res = await fetch("/api/auth/password", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        empId,
+        newPassword,
+      }),
     });
 
-    if (error) {
+    const payload = (await res.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+
+    if (!res.ok) {
       return {
         ok: false,
-        message: `Failed to update password: ${error.message}`,
+        message: payload?.error || "Failed to update password.",
       };
     }
 
@@ -798,62 +770,40 @@ export async function claimEmployeeProfile(
   }
 
   try {
-    const supabase = getSupabaseClient();
-    const company = await getLimagrainCompany();
-
-    const { data, error } = await supabase.rpc("claim_employee_profile", {
-      p_emp_id: payload.empId,
-      p_activation_code: cleanCode,
-      p_real_mobile: cleanMobile,
-      p_new_password: cleanPassword,
+    const res = await fetch("/api/auth/claim", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        empId: payload.empId,
+        activationCode: cleanCode,
+        realMobile: cleanMobile,
+        newPassword: cleanPassword,
+      }),
     });
 
-    if (error) {
-      console.error("claim_employee_profile RPC error:", error);
+    const data = (await res.json().catch(() => null)) as {
+      employee?: Employee;
+      company?: Company;
+      error?: string;
+    } | null;
+
+    if (!res.ok) {
       return {
         kind: "error",
-        message: error.message || "Failed to activate profile.",
+        message: data?.error || "Failed to activate profile.",
       };
     }
 
-    const rpcErr = extractRpcErrorMessage(data);
-    if (rpcErr) {
-      return { kind: "error", message: rpcErr };
-    }
-
-    const employee = extractSingleEmployee(data);
-    if (!employee) {
-      console.error("Unexpected claim_employee_profile payload:", data);
+    if (!data?.employee || !data?.company) {
       return {
         kind: "error",
-        message: "Activation failed. Please verify the activation code and try again.",
+        message:
+          "Activation failed. Please verify the activation code and try again.",
       };
     }
 
-    let fullEmployee = employee;
-    if (employee.id) {
-      const { data: refreshed } = await supabase
-        .from("employees")
-        .select(EMPLOYEE_COLUMNS)
-        .eq("id", employee.id)
-        .maybeSingle();
-      if (refreshed) {
-        fullEmployee = refreshed as Employee;
-      }
-    }
-
-    const evaluated = evaluateEmployeeAccess(fullEmployee, company);
-    if (evaluated.kind === "active") {
-      const cookieRes = await createServerSessionCookie(evaluated.employee);
-      if (!cookieRes.ok) {
-        clearSession();
-        return {
-          kind: "error",
-          message: cookieRes.message,
-        };
-      }
-    }
-    return evaluated;
+    return evaluateEmployeeAccess(data.employee, data.company);
   } catch (err) {
     console.error("claimEmployeeProfile exception:", err);
     return {

@@ -13,6 +13,7 @@ import {
   KeyRound,
   ListChecks,
   LogOut,
+  Monitor,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -31,7 +32,10 @@ import { ManageHierarchyModal } from "@/components/admin/ManageHierarchyModal";
 import { TeamHierarchyTab } from "@/components/admin/TeamHierarchyTab";
 import { TerminateEmployeeModal } from "@/components/admin/TerminateEmployeeModal";
 import { fetchAdminDataset, type AdminDataset } from "@/lib/adminApi";
-import { computeAdminAnalytics, getDownlineIds } from "@/lib/adminAnalytics";
+import {
+  computeAdminAnalytics,
+  getDownlineEmployeeIds,
+} from "@/lib/adminAnalytics";
 import { MPSR_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
 import { isZonalHeadDesignation } from "@/lib/routing";
 import type { Company, Employee } from "@/types/database";
@@ -140,42 +144,84 @@ function AdminDashboardContent({
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
-  // Downline scoping: ZONAL_HEAD sees all MPSR; TBM / SO_SA sees self + downline
+  // Strict recursive downline scoping for EVERY /admin user (including ZONAL_HEAD root)
+  const downlineEmpIds = useMemo(() => {
+    const all = dataset?.employees ?? [];
+    return getDownlineEmployeeIds(employee.id, all);
+  }, [dataset?.employees, employee.id]);
+
   const scopedEmployees = useMemo(() => {
     const all = dataset?.employees ?? [];
-    if (isZonalHead) return all;
-    const downlineIds = getDownlineIds(employee.id, all);
-    return all.filter((e) => downlineIds.has(e.id));
-  }, [dataset?.employees, employee.id, isZonalHead]);
+    return all.filter((e) => downlineEmpIds.has(e.id));
+  }, [dataset?.employees, downlineEmpIds]);
 
-  // District options: canonical 11 MPSR districts + any extras present in DB
+  const scopedVillages = useMemo(() => {
+    return (dataset?.villages ?? []).filter(
+      (v) => v.assigned_emp_id && downlineEmpIds.has(v.assigned_emp_id)
+    );
+  }, [dataset?.villages, downlineEmpIds]);
+
+  const scopedVillageIds = useMemo(
+    () => new Set(scopedVillages.map((v) => v.id)),
+    [scopedVillages]
+  );
+
+  const scopedActivities = useMemo(() => {
+    return (dataset?.activities ?? []).filter((act) =>
+      downlineEmpIds.has(act.emp_id)
+    );
+  }, [dataset?.activities, downlineEmpIds]);
+
+  const scopedFarmers = useMemo(() => {
+    const touchedIds = new Set(
+      scopedActivities.map((a) => a.farmer_id).filter(Boolean) as string[]
+    );
+    return (dataset?.farmers ?? []).filter(
+      (f) =>
+        (f.village_id ? scopedVillageIds.has(f.village_id) : false) ||
+        touchedIds.has(f.id)
+    );
+  }, [dataset?.farmers, scopedActivities, scopedVillageIds]);
+
+  const scopedRetailers = useMemo(() => {
+    const touchedIds = new Set(
+      scopedActivities.map((a) => a.retailer_id).filter(Boolean) as string[]
+    );
+    return (dataset?.retailers ?? []).filter(
+      (r) =>
+        (r.village_id ? scopedVillageIds.has(r.village_id) : false) ||
+        touchedIds.has(r.id)
+    );
+  }, [dataset?.retailers, scopedActivities, scopedVillageIds]);
+
+  // District options derived strictly from scoped downline villages
   const districtOptions = useMemo(() => {
     const seen = new Set<string>(MPSR_DISTRICTS);
-    for (const v of dataset?.villages ?? []) {
+    for (const v of scopedVillages) {
       const dist = v.district?.trim();
       if (dist) seen.add(dist);
     }
     return Array.from(seen).sort((a, b) => a.localeCompare(b));
-  }, [dataset?.villages]);
+  }, [scopedVillages]);
 
   const analytics = useMemo(
     () =>
       computeAdminAnalytics({
         scopedEmployees,
-        villages: dataset?.villages ?? [],
-        farmers: dataset?.farmers ?? [],
-        retailers: dataset?.retailers ?? [],
-        activities: dataset?.activities ?? [],
+        villages: scopedVillages,
+        farmers: scopedFarmers,
+        retailers: scopedRetailers,
+        activities: scopedActivities,
         selectedDistrict,
         dateFilter,
       }),
     [
-      dataset?.activities,
-      dataset?.farmers,
-      dataset?.retailers,
-      dataset?.villages,
       dateFilter,
+      scopedActivities,
       scopedEmployees,
+      scopedFarmers,
+      scopedRetailers,
+      scopedVillages,
       selectedDistrict,
     ]
   );
@@ -186,7 +232,43 @@ function AdminDashboardContent({
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f7f5] pb-12">
+    <>
+      {/* Mobile / Narrow Viewport Shield (< 1024px) */}
+      <div className="agri-grid-bg flex min-h-screen flex-col items-center justify-center p-6 lg:hidden">
+        <div className="w-full max-w-sm rounded-3xl border border-emerald-200/80 bg-white p-7 text-center shadow-xl shadow-emerald-950/10">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800">
+            <Monitor className="h-7 w-7" />
+          </div>
+          <h1 className="text-lg font-extrabold text-slate-900">
+            Laptop / Desktop Required
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            The <strong>AgriBeat Executive Console</strong> is designed for
+            laptop and desktop screens (≥ 1024px) only. Please open this link on
+            a larger screen, or switch to the mobile Field App below.
+          </p>
+          <div className="mt-6 space-y-2.5">
+            <Link
+              href="/field"
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800"
+            >
+              <Smartphone className="h-4 w-4" />
+              <span>Open Field App (/field)</span>
+            </Link>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop / Laptop Executive Console (>= 1024px) */}
+      <div className="hidden min-h-screen bg-[#f4f7f5] pb-12 lg:block">
       {/* Executive Header */}
       <header className="sticky top-0 z-30 border-b border-emerald-950/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-800 text-white shadow-sm">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -200,7 +282,7 @@ function AdminDashboardContent({
                   AgriBeat Executive Console
                 </h1>
                 <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-950">
-                  {isZonalHead ? "MPSR Full Admin" : "Downline Scope"}
+                  {isZonalHead ? "Zonal Downline Rollup" : "Downline Scope"}
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100">
@@ -385,16 +467,16 @@ function AdminDashboardContent({
           </>
         ) : activeTab === "directory" ? (
           <DirectoryExportTab
-            farmers={dataset?.farmers ?? []}
-            retailers={dataset?.retailers ?? []}
-            villages={dataset?.villages ?? []}
+            farmers={scopedFarmers}
+            retailers={scopedRetailers}
+            villages={scopedVillages}
             loading={loading}
             onOpenExcelExport={() => setShowExcelModal(true)}
           />
         ) : activeTab === "access" ? (
           <EmployeeAccessTab
             employees={scopedEmployees}
-            villages={dataset?.villages ?? []}
+            villages={scopedVillages}
             canEdit={isZonalHead}
             currentEmpId={employee.id}
             loading={loading}
@@ -412,7 +494,8 @@ function AdminDashboardContent({
           <TeamHierarchyTab
             scopedEmployees={scopedEmployees}
             allEmployees={dataset?.employees ?? []}
-            villages={dataset?.villages ?? []}
+            villages={scopedVillages}
+            activities={scopedActivities}
             canEditHierarchy={isZonalHead}
             loading={loading}
             onSelectManage={(emp) => {
@@ -479,13 +562,12 @@ function AdminDashboardContent({
           regionName={employee.region_name}
           selectedDistrict={selectedDistrict}
           dateFilter={dateFilter}
-          scopedEmployeeIds={
-            isZonalHead ? null : new Set(scopedEmployees.map((e) => e.id))
-          }
+          scopedEmployeeIds={downlineEmpIds}
           onClose={() => setShowExcelModal(false)}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }
 

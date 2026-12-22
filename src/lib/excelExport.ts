@@ -134,6 +134,22 @@ export async function exportCorporateExcelReport(
     );
   };
 
+  // Strictly scope villages, farmers, and retailers to the downline subtree
+  const scopedVillageIdsAll = new Set<string>();
+  for (const v of dataset.villages) {
+    if (v.assigned_emp_id && scopedEmpIds.has(v.assigned_emp_id)) {
+      scopedVillageIdsAll.add(v.id);
+    }
+  }
+
+  const downlineFarmerIdsAll = new Set<string>();
+  const downlineRetailerIdsAll = new Set<string>();
+  for (const act of dataset.activities) {
+    if (!scopedEmpIds.has(act.emp_id)) continue;
+    if (act.farmer_id) downlineFarmerIdsAll.add(act.farmer_id);
+    if (act.retailer_id) downlineRetailerIdsAll.add(act.retailer_id);
+  }
+
   // Filtered activities
   const exportActivities = dataset.activities.filter((act) => {
     if (!scopedEmpIds.has(act.emp_id)) return false;
@@ -151,12 +167,20 @@ export async function exportCorporateExcelReport(
   const hasDateFilter = bounds.from !== "" || bounds.to !== "";
 
   const exportFarmers = dataset.farmers.filter((f) => {
+    const inDownline =
+      (f.village_id ? scopedVillageIdsAll.has(f.village_id) : false) ||
+      downlineFarmerIdsAll.has(f.id);
+    if (!inDownline) return false;
     if (!matchesDistrict(f.village_id)) return false;
     if (isFiltered && hasDateFilter) return activeFarmerIds.has(f.id);
     return true;
   });
 
   const exportRetailers = dataset.retailers.filter((r) => {
+    const inDownline =
+      (r.village_id ? scopedVillageIdsAll.has(r.village_id) : false) ||
+      downlineRetailerIdsAll.has(r.id);
+    if (!inDownline) return false;
     if (!matchesDistrict(r.village_id)) return false;
     if (isFiltered && hasDateFilter) return activeRetailerIds.has(r.id);
     return true;

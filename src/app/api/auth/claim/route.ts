@@ -1,0 +1,182 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { COMPANY_CODE, EMPLOYEE_COLUMNS } from "@/lib/constants";
+import {
+  clearSessionCookieOnResponse,
+  extractEmployeeFromRpc,
+  extractRpcErrorMessage,
+  isSecureRequest,
+  setSessionCookieOnResponse,
+} from "@/lib/serverAuth";
+import { normalizeMobileInput } from "@/lib/routing";
+import { getSupabaseServerAuthClient } from "@/lib/supabaseAdmin";
+import type { Employee } from "@/types/database";
+
+const MIN_PASSWORD_LENGTH = 8;
+
+export async function POST(request: NextRequest) {
+  const secure = isSecureRequest(request);
+
+  try {
+    const body = (await request.json().catch(() => null)) as {
+      empId?: unknown;
+      activationCode?: unknown;
+      realMobile?: unknown;
+      newPassword?: unknown;
+    } | null;
+
+    const empId = typeof body?.empId === "string" ? body.empId.trim() : "";
+    const activationCode =
+      typeof body?.activationCode === "string" ? body.activationCode.trim() : "";
+    const realMobile = normalizeMobileInput(
+      typeof body?.realMobile === "string" ? body.realMobile : ""
+    );
+    const newPassword =
+      typeof body?.newPassword === "string" ? body.newPassword.trim() : "";
+
+    if (!empId) {
+      return NextResponse.json(
+        { error: "Please select your name from the list." },
+        { status: 400 }
+      );
+    }
+    if (!activationCode) {
+      return NextResponse.json(
+        { error: "Please enter the Zone Activation Code." },
+        { status: 400 }
+      );
+    }
+    if (!/^[6-9]\d{9}$/.test(realMobile)) {
+      return NextResponse.json(
+        {
+          error:
+            "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.",
+        },
+        { status: 400 }
+      );
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      return NextResponse.json(
+        {
+          error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const supabase = getSupabaseServerAuthClient();
+
+    const { data: companyData, error: companyErr } = await supabase
+      .from("companies")
+      .select("*")
+      .eq("code", COMPANY_CODE)
+      .maybeSingle();
+
+    if (companyErr || !companyData) {
+      return NextResponse.json(
+        {
+          error:
+            companyErr?.message ||
+            `Company with code '${COMPANY_CODE}' was not found.`,
+        },
+        { status: 500 }
+      );
+    }
+
+    const { data, error } = await supabase.rpc("claim_employee_profile", {
+      p_emp_id: empId,
+      p_activation_code: activationCode,
+      p_real_mobile: realMobile,
+      p_new_password: newPassword,
+    });
+
+    if (error) {
+      return clearSessionCookieOnResponse(
+        NextResponse.json(
+          { error: error.message || "Failed to activate profile." },
+          { status: 401 }
+        ),
+        secure
+      );
+    }
+
+    const rpcErr = extractRpcErrorMessage(data);
+    if (rpcErr) {
+      return clearSessionCookieOnResponse(
+        NextResponse.json({ error: rpcErr }, { status: 401 }),
+        secure
+      );
+    }
+
+    const empPartial = extractEmployeeFromRpc(data);
+    if (!empPartial?.id) {
+      return clearSessionCookieOnResponse(
+        NextResponse.json(
+          {
+            error:
+              "Activation failed. Please verify the activation code and try again.",
+          },
+          { status: 401 }
+        ),
+        secure
+      );
+    }
+
+    let fullEmployee = empPartial as Employee;
+    const { data: refreshed } = await supabase
+      .from("employees")
+      .select(EMPLOYEE_COLUMNS)
+      .eq("id", empPartial.id)
+      .maybeSingle();
+
+    if (refreshed) {
+      fullEmployee = refreshed as Employee;
+    }
+
+    const status = String(fullEmployee.access_status ?? "")
+      .trim()
+      .toLowerCase();
+
+    if (status !== "active") {
+      return clearSessionCookieOnResponse(
+        NextResponse.json({
+          employee: fullEmployee,
+          company: companyData,
+          active: false,
+        }),
+        secure
+      );
+    }
+
+    const response = NextResponse.json({
+      employee: fullEmployee,
+      company: companyData,
+      active: true,
+    });
+
+    await setSessionCookieOnResponse(
+      response,
+      {
+        id: fullEmployee.id,
+        company_id: fullEmployee.company_id || companyData.id,
+        designation: fullEmployee.designation,
+        access_status: "active",
+      },
+      secure
+    );
+
+    return response;
+  } catch (err) {
+    return clearSessionCookieOnResponse(
+      NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Unexpected activation error.",
+        },
+        { status: 500 }
+      ),
+      secure
+    );
+  }
+}

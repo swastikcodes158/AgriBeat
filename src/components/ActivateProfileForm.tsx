@@ -227,7 +227,7 @@ export function ActivateProfileForm({
             setActivationCode(e.target.value);
             setError(null);
           }}
-          placeholder="e.g. MPSR2026"
+          placeholder="Enter zone activation code"
           required
           className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
         />

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  Activity as ActivityIcon,
   AlertTriangle,
   Award,
   ChevronDown,
@@ -18,12 +19,13 @@ import {
   getTempDaysLeft,
 } from "@/lib/adminConstants";
 import { getStatusBadgeClasses, normalizeAccessStatus } from "@/lib/routing";
-import type { Employee, VillageBeat } from "@/types/database";
+import type { Activity, Employee, VillageBeat } from "@/types/database";
 
 interface TeamHierarchyTabProps {
   scopedEmployees: Employee[];
   allEmployees: Employee[];
   villages: VillageBeat[];
+  activities: Activity[];
   canEditHierarchy: boolean;
   loading: boolean;
   onSelectManage: (employee: Employee) => void;
@@ -116,13 +118,20 @@ function TreeNodeCard({
                     {emp.territory_name || emp.region_name || "—"}
                   </strong>
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <Users className="h-3 w-3 text-emerald-700" />
-                  <strong>{node.directReportsCount}</strong> direct report(s)
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
+                  <ActivityIcon className="h-3 w-3" />
+                  <strong>{node.downlineActivitiesCount}</strong>{" "}
+                  {hasChildren ? "downline activities" : "activities"}
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3 w-3 text-sky-700" />
-                  <strong>{node.assignedVillagesCount}</strong> village(s)
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">
+                  <MapPin className="h-3 w-3" />
+                  <strong>{node.downlineVillagesCount}</strong>{" "}
+                  {hasChildren ? "downline villages" : "villages"}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                  <Users className="h-3 w-3" />
+                  <strong>{node.downlineStaffCount}</strong>{" "}
+                  downline staff
                 </span>
               </div>
             </div>
@@ -178,6 +187,7 @@ export function TeamHierarchyTab({
   scopedEmployees,
   allEmployees,
   villages,
+  activities,
   canEditHierarchy,
   loading,
   onSelectManage,
@@ -185,8 +195,8 @@ export function TeamHierarchyTab({
   const [viewMode, setViewMode] = useState<"tree" | "table">("tree");
 
   const { roots, unassigned } = useMemo(
-    () => buildOrgTree(scopedEmployees, villages),
-    [scopedEmployees, villages]
+    () => buildOrgTree(scopedEmployees, villages, activities),
+    [scopedEmployees, villages, activities]
   );
 
   const empMap = useMemo(

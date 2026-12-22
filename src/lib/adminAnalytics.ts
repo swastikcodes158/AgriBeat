@@ -49,6 +49,11 @@ export function getDownlineIds(
 }
 
 /**
+ * Alias matching the requested naming for strict recursive hierarchy scoping.
+ */
+export const getDownlineEmployeeIds = getDownlineIds;
+
+/**
  * Returns valid reporting managers for an employee:
  * - Excludes self and all descendants (prevents circular reporting loops)
  * - Prioritizes higher-ranking designations in MPSR
@@ -81,14 +86,19 @@ export interface OrgTreeNode {
   employee: Employee;
   children: OrgTreeNode[];
   directReportsCount: number;
+  downlineStaffCount: number;
   assignedVillagesCount: number;
+  downlineVillagesCount: number;
+  individualActivitiesCount: number;
+  downlineActivitiesCount: number;
   individualPoints: number;
   rolledUpTeamPoints: number;
 }
 
 export function buildOrgTree(
   scopedEmployees: Employee[],
-  villages: VillageBeat[]
+  villages: VillageBeat[],
+  activities: Activity[] = []
 ): {
   roots: OrgTreeNode[];
   unassigned: Employee[];
@@ -96,6 +106,7 @@ export function buildOrgTree(
   const empMap = new Map<string, Employee>();
   const childrenMap = new Map<string, Employee[]>();
   const villageCounts = new Map<string, number>();
+  const activityCounts = new Map<string, number>();
 
   for (const emp of scopedEmployees) {
     empMap.set(emp.id, emp);
@@ -106,6 +117,10 @@ export function buildOrgTree(
       v.assigned_emp_id,
       (villageCounts.get(v.assigned_emp_id) ?? 0) + 1
     );
+  }
+  for (const a of activities) {
+    if (!a.emp_id) continue;
+    activityCounts.set(a.emp_id, (activityCounts.get(a.emp_id) ?? 0) + 1);
   }
 
   const roots: Employee[] = [];
@@ -143,16 +158,33 @@ export function buildOrgTree(
       .map((kid) => buildNode(kid, nextSeen));
 
     const individualPoints = Number(emp.total_points ?? 0);
+    const assignedVillagesCount = villageCounts.get(emp.id) ?? 0;
+    const individualActivitiesCount = activityCounts.get(emp.id) ?? 0;
+
     const childTeamPoints = children.reduce(
       (sum, c) => sum + c.rolledUpTeamPoints,
       0
     );
+    const downlineStaffCount = children.reduce(
+      (sum, c) => sum + 1 + c.downlineStaffCount,
+      0
+    );
+    const downlineVillagesCount =
+      assignedVillagesCount +
+      children.reduce((sum, c) => sum + c.downlineVillagesCount, 0);
+    const downlineActivitiesCount =
+      individualActivitiesCount +
+      children.reduce((sum, c) => sum + c.downlineActivitiesCount, 0);
 
     return {
       employee: emp,
       children,
       directReportsCount: children.length,
-      assignedVillagesCount: villageCounts.get(emp.id) ?? 0,
+      downlineStaffCount,
+      assignedVillagesCount,
+      downlineVillagesCount,
+      individualActivitiesCount,
+      downlineActivitiesCount,
       individualPoints,
       rolledUpTeamPoints: individualPoints + childTeamPoints,
     };
@@ -379,18 +411,32 @@ export function computeAdminAnalytics(params: {
     return (v?.district ?? "").trim().toLowerCase() === districtFilterLower;
   };
 
-  // Filtered beat villages in scope
+  // Strictly restrict villages to employees in the downline subtree
+  const scopedVillageIdsAll = new Set<string>();
+  for (const v of villages) {
+    if (v.assigned_emp_id && scopedEmpIds.has(v.assigned_emp_id)) {
+      scopedVillageIdsAll.add(v.id);
+    }
+  }
+
   const filteredVillages = villages.filter((v) => {
+    if (!v.assigned_emp_id || !scopedEmpIds.has(v.assigned_emp_id)) {
+      return false;
+    }
     const inDistrict =
       !districtFilterLower ||
       (v.district ?? "").trim().toLowerCase() === districtFilterLower;
-    if (!inDistrict) return false;
-    // When downline-scoped, restrict beat villages to scoped employees if assigned
-    if (v.assigned_emp_id && !scopedEmpIds.has(v.assigned_emp_id)) {
-      return false;
-    }
-    return true;
+    return inDistrict;
   });
+
+  // Collect all farmer/retailer IDs ever touched by downline employees (for strict non-date scoping)
+  const downlineFarmerIdsAll = new Set<string>();
+  const downlineRetailerIdsAll = new Set<string>();
+  for (const act of activities) {
+    if (!scopedEmpIds.has(act.emp_id)) continue;
+    if (act.farmer_id) downlineFarmerIdsAll.add(act.farmer_id);
+    if (act.retailer_id) downlineRetailerIdsAll.add(act.retailer_id);
+  }
 
   // Filtered activities by downline, district, and date range
   const bounds = resolveDateBounds(dateFilter);
@@ -401,7 +447,7 @@ export function computeAdminAnalytics(params: {
     return true;
   });
 
-  // Farmer / Retailer scope matching district + active survey filter
+  // Farmer / Retailer scope strictly matching downline subtree + district + active date filter
   const farmerIdsFromActivities = new Set<string>();
   const retailerIdsFromActivities = new Set<string>();
   for (const act of filteredActivities) {
@@ -411,12 +457,20 @@ export function computeAdminAnalytics(params: {
 
   const useDateSubset = bounds.from !== "" || bounds.to !== "";
   const filteredFarmers = farmers.filter((f) => {
+    const inDownline =
+      (f.village_id ? scopedVillageIdsAll.has(f.village_id) : false) ||
+      downlineFarmerIdsAll.has(f.id);
+    if (!inDownline) return false;
     if (!matchesDistrict(f.village_id)) return false;
     if (useDateSubset) return farmerIdsFromActivities.has(f.id);
     return true;
   });
 
   const filteredRetailers = retailers.filter((r) => {
+    const inDownline =
+      (r.village_id ? scopedVillageIdsAll.has(r.village_id) : false) ||
+      downlineRetailerIdsAll.has(r.id);
+    if (!inDownline) return false;
     if (!matchesDistrict(r.village_id)) return false;
     if (useDateSubset) return retailerIdsFromActivities.has(r.id);
     return true;

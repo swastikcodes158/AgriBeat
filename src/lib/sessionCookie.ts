@@ -1,5 +1,6 @@
 export const SESSION_COOKIE_NAME = "agribeat_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const MIN_SECRET_LENGTH = 16;
 
 export interface SessionCookiePayload {
   id: string;
@@ -9,11 +10,16 @@ export interface SessionCookiePayload {
   exp: number; // Unix timestamp in seconds
 }
 
+/**
+ * Strictly reads server-only SESSION_SECRET.
+ * NEVER falls back to NEXT_PUBLIC_SUPABASE_ANON_KEY (which is exposed in browser bundles).
+ */
 function getSigningSecret(): string | null {
-  const secret =
-    process.env.SESSION_SECRET || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!secret || !secret.trim()) return null;
-  return secret.trim();
+  const secret = process.env.SESSION_SECRET?.trim();
+  if (!secret || secret.length < MIN_SECRET_LENGTH) {
+    return null;
+  }
+  return secret;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -51,7 +57,7 @@ async function importHmacKey(
 }
 
 /**
- * Signs an AgriBeat session payload with HMAC-SHA256 using Web Crypto API.
+ * Signs an AgriBeat session payload with HMAC-SHA256 using server-only SESSION_SECRET.
  * Format: `<base64url-json>.<base64url-hmac>`
  */
 export async function signSessionToken(
@@ -61,7 +67,7 @@ export async function signSessionToken(
   const secret = getSigningSecret();
   if (!secret) {
     throw new Error(
-      "Missing SESSION_SECRET or NEXT_PUBLIC_SUPABASE_ANON_KEY for session signing."
+      "Server configuration error: SESSION_SECRET environment variable must be set (min 16 characters)."
     );
   }
 
@@ -84,7 +90,7 @@ export async function signSessionToken(
 
 /**
  * Verifies an HMAC-SHA256 signed `agribeat_session` cookie token.
- * Returns null if missing, malformed, tampered with, or expired.
+ * Fails closed: returns null if SESSION_SECRET is missing or token is invalid/tampered/expired.
  */
 export async function verifySessionToken(
   token: string | null | undefined
