@@ -38,6 +38,7 @@ import {
 } from "@/lib/adminAnalytics";
 import { MPSR_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
 import { isZonalHeadDesignation } from "@/lib/routing";
+import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import type { Company, Employee } from "@/types/database";
 
 type AdminTab = "analytics" | "directory" | "access" | "hierarchy" | "form_builder";
@@ -170,11 +171,13 @@ function AdminDashboardContent({
     return all.filter((act) => downlineEmpIds.has(act.emp_id));
   }, [dataset?.activities, downlineEmpIds, isZonalHead]);
 
-  // API already scopes to downline (or ALL company master records for ZONAL_HEAD)
-  // so unmapped preloaded farmers & retailers are never hidden.
-  const scopedFarmers = useMemo(() => dataset?.farmers ?? [], [dataset?.farmers]);
+  // Normalize rows immediately so alternate column names never hide imported records
+  const scopedFarmers = useMemo(
+    () => (dataset?.farmers ?? []).map(normalizeFarmerRow),
+    [dataset?.farmers]
+  );
   const scopedRetailers = useMemo(
-    () => dataset?.retailers ?? [],
+    () => (dataset?.retailers ?? []).map(normalizeRetailerRow),
     [dataset?.retailers]
   );
 

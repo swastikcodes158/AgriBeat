@@ -78,6 +78,7 @@ export type Farmer = {
   emp_id?: string | null;
   mobile: string;
   name: string;
+  farmer_name?: string | null;
   village_id: string | null;
   village_name?: string | null;
   district?: string | null;

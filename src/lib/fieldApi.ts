@@ -1,5 +1,6 @@
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
 import { isExcludedLegacyFormField } from "@/lib/fieldConstants";
+import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   Activity,
@@ -121,70 +122,50 @@ function normMobile10(value: string | null | undefined): string {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
-const FARMER_COLS_EXTENDED =
-  "id, company_id, emp_id, mobile, name, village_id, village_name, district, total_acres, user_status, is_lg_user, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
-const FARMER_COLS_BASE =
-  "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
-
-const RETAILER_COLS_EXTENDED =
-  "id, company_id, emp_id, mobile, firm_name, place, district, village_id, kh27_sales_plan, counter_potential_kg, survey_count, last_visited_at";
-const RETAILER_COLS_BASE =
-  "id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at";
-
 async function fetchCompanyFarmersPaginated(
   companyId: string,
-  maxRows = 10000
+  maxRows = 20000
 ): Promise<Farmer[]> {
   const supabase = getSupabaseClient();
   const pageSize = 1000;
-  const load = async (cols: string): Promise<Farmer[]> => {
-    const out: Farmer[] = [];
-    for (let offset = 0; offset < maxRows; offset += pageSize) {
-      const { data, error } = await supabase
-        .from("farmers")
-        .select(cols)
-        .eq("company_id", companyId)
-        .range(offset, offset + pageSize - 1);
-      if (error) throw new Error(error.message);
-      const batch = (data ?? []) as unknown as Farmer[];
-      out.push(...batch);
-      if (batch.length < pageSize) break;
+  const out: Farmer[] = [];
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("farmers")
+      .select("*")
+      .eq("company_id", companyId)
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Failed to load farmers: ${error.message}`);
     }
-    return out;
-  };
-  try {
-    return await load(FARMER_COLS_EXTENDED);
-  } catch {
-    return load(FARMER_COLS_BASE);
+    const batch = (data ?? []).map(normalizeFarmerRow);
+    out.push(...batch);
+    if (batch.length < pageSize) break;
   }
+  return out;
 }
 
 async function fetchCompanyRetailersPaginated(
   companyId: string,
-  maxRows = 5000
+  maxRows = 10000
 ): Promise<Retailer[]> {
   const supabase = getSupabaseClient();
   const pageSize = 1000;
-  const load = async (cols: string): Promise<Retailer[]> => {
-    const out: Retailer[] = [];
-    for (let offset = 0; offset < maxRows; offset += pageSize) {
-      const { data, error } = await supabase
-        .from("retailers")
-        .select(cols)
-        .eq("company_id", companyId)
-        .range(offset, offset + pageSize - 1);
-      if (error) throw new Error(error.message);
-      const batch = (data ?? []) as unknown as Retailer[];
-      out.push(...batch);
-      if (batch.length < pageSize) break;
+  const out: Retailer[] = [];
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("retailers")
+      .select("*")
+      .eq("company_id", companyId)
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Failed to load retailers: ${error.message}`);
     }
-    return out;
-  };
-  try {
-    return await load(RETAILER_COLS_EXTENDED);
-  } catch {
-    return load(RETAILER_COLS_BASE);
+    const batch = (data ?? []).map(normalizeRetailerRow);
+    out.push(...batch);
+    if (batch.length < pageSize) break;
   }
+  return out;
 }
 
 export async function fetchFarmersForVillage(
@@ -198,8 +179,9 @@ export async function fetchFarmersForVillage(
   return all
     .filter((f) => {
       if (f.village_id === villageId) return true;
-      if (vNameNorm && normName(f.village_name) === vNameNorm) {
-        return !empId || !f.emp_id || f.emp_id === empId;
+      if (vNameNorm && normName(f.village_name) === vNameNorm) return true;
+      if (empId && f.emp_id === empId && !f.village_id && !f.village_name) {
+        return true;
       }
       return false;
     })
@@ -217,8 +199,9 @@ export async function fetchRetailersForVillage(
   return all
     .filter((r) => {
       if (r.village_id === villageId) return true;
-      if (vNameNorm && normName(r.place) === vNameNorm) {
-        return !empId || !r.emp_id || r.emp_id === empId;
+      if (vNameNorm && normName(r.place) === vNameNorm) return true;
+      if (empId && r.emp_id === empId && !r.village_id && !r.place) {
+        return true;
       }
       return false;
     })
@@ -258,9 +241,11 @@ export async function fetchVillageEntityCounts(
     let matchedId: string | null = null;
     if (f.village_id && idSet.has(f.village_id)) {
       matchedId = f.village_id;
-    } else if (f.village_name && (!empId || !f.emp_id || f.emp_id === empId)) {
+    } else if (f.village_name) {
       const ids = idByName.get(normName(f.village_name));
       if (ids && ids.length > 0) matchedId = ids[0];
+    } else if (empId && f.emp_id === empId && villages[0]) {
+      matchedId = villages[0].id;
     }
     if (matchedId) {
       farmerCounts[matchedId] = (farmerCounts[matchedId] ?? 0) + 1;
@@ -272,9 +257,11 @@ export async function fetchVillageEntityCounts(
     let matchedId: string | null = null;
     if (r.village_id && idSet.has(r.village_id)) {
       matchedId = r.village_id;
-    } else if (r.place && (!empId || !r.emp_id || r.emp_id === empId)) {
+    } else if (r.place) {
       const ids = idByName.get(normName(r.place));
       if (ids && ids.length > 0) matchedId = ids[0];
+    } else if (empId && r.emp_id === empId && villages[0]) {
+      matchedId = villages[0].id;
     }
     if (matchedId) {
       retailerCounts[matchedId] = (retailerCounts[matchedId] ?? 0) + 1;
@@ -315,9 +302,7 @@ export async function scanFarmerByMobile(
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("farmers")
-    .select(
-      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
-    )
+    .select("*")
     .eq("company_id", companyId)
     .eq("mobile", mobile)
     .maybeSingle();
@@ -326,7 +311,7 @@ export async function scanFarmerByMobile(
     throw new Error(error.message);
   }
 
-  return (data as Farmer | null) ?? null;
+  return data ? normalizeFarmerRow(data) : null;
 }
 
 export async function scanRetailerByMobile(
@@ -336,7 +321,7 @@ export async function scanRetailerByMobile(
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("retailers")
-    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
+    .select("*")
     .eq("company_id", companyId)
     .eq("mobile", mobile)
     .maybeSingle();
@@ -345,7 +330,7 @@ export async function scanRetailerByMobile(
     throw new Error(error.message);
   }
 
-  return (data as Retailer | null) ?? null;
+  return data ? normalizeRetailerRow(data) : null;
 }
 
 export async function fetchActiveFormFields(
@@ -603,58 +588,16 @@ export async function updatePreviousFarmerActivity(
 
 export async function fetchAllFarmersForCache(
   companyId: string,
-  maxRows = 5000
+  maxRows = 20000
 ): Promise<Farmer[]> {
-  const supabase = getSupabaseClient();
-  const pageSize = 1000;
-  const rows: Farmer[] = [];
-
-  for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data, error } = await supabase
-      .from("farmers")
-      .select(
-        "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
-      )
-      .eq("company_id", companyId)
-      .range(offset, offset + pageSize - 1);
-
-    if (error) {
-      throw new Error(`Failed to cache farmers: ${error.message}`);
-    }
-
-    const batch = (data ?? []) as Farmer[];
-    rows.push(...batch);
-    if (batch.length < pageSize) break;
-  }
-
-  return rows;
+  return fetchCompanyFarmersPaginated(companyId, maxRows);
 }
 
 export async function fetchAllRetailersForCache(
   companyId: string,
-  maxRows = 2000
+  maxRows = 10000
 ): Promise<Retailer[]> {
-  const supabase = getSupabaseClient();
-  const pageSize = 1000;
-  const rows: Retailer[] = [];
-
-  for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data, error } = await supabase
-      .from("retailers")
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
-      .eq("company_id", companyId)
-      .range(offset, offset + pageSize - 1);
-
-    if (error) {
-      throw new Error(`Failed to cache retailers: ${error.message}`);
-    }
-
-    const batch = (data ?? []) as Retailer[];
-    rows.push(...batch);
-    if (batch.length < pageSize) break;
-  }
-
-  return rows;
+  return fetchCompanyRetailersPaginated(companyId, maxRows);
 }
 
 export async function fetchAllActiveFormFields(

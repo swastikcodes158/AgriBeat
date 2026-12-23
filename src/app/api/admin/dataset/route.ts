@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDownlineEmployeeIds } from "@/lib/adminAnalytics";
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
 import { isZonalHeadDesignation } from "@/lib/routing";
+import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type {
@@ -90,60 +91,24 @@ export async function GET(request: NextRequest) {
           });
         }
       })(),
-      (async () => {
-        const colsExtended =
-          "id, company_id, emp_id, mobile, name, village_id, village_name, district, total_acres, user_status, is_lg_user, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
-        const colsBase =
-          "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
-        try {
-          return await fetchPaginated<Farmer>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("farmers")
-              .select(colsExtended)
-              .eq("company_id", companyId)
-              .range(from, to);
-            if (error) throw new Error(error.message);
-            return (data ?? []) as unknown as Farmer[];
-          });
-        } catch {
-          return fetchPaginated<Farmer>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("farmers")
-              .select(colsBase)
-              .eq("company_id", companyId)
-              .range(from, to);
-            if (error) throw new Error(`Failed to load farmers: ${error.message}`);
-            return (data ?? []) as unknown as Farmer[];
-          });
-        }
-      })(),
-      (async () => {
-        const colsExtended =
-          "id, company_id, emp_id, mobile, firm_name, place, district, village_id, kh27_sales_plan, counter_potential_kg, survey_count, last_visited_at";
-        const colsBase =
-          "id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at";
-        try {
-          return await fetchPaginated<Retailer>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("retailers")
-              .select(colsExtended)
-              .eq("company_id", companyId)
-              .range(from, to);
-            if (error) throw new Error(error.message);
-            return (data ?? []) as unknown as Retailer[];
-          });
-        } catch {
-          return fetchPaginated<Retailer>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("retailers")
-              .select(colsBase)
-              .eq("company_id", companyId)
-              .range(from, to);
-            if (error) throw new Error(`Failed to load retailers: ${error.message}`);
-            return (data ?? []) as unknown as Retailer[];
-          });
-        }
-      })(),
+      fetchPaginated<Farmer>(async (from, to) => {
+        const { data, error } = await supabase
+          .from("farmers")
+          .select("*")
+          .eq("company_id", companyId)
+          .range(from, to);
+        if (error) throw new Error(`Failed to load farmers: ${error.message}`);
+        return (data ?? []).map(normalizeFarmerRow);
+      }, 25000),
+      fetchPaginated<Retailer>(async (from, to) => {
+        const { data, error } = await supabase
+          .from("retailers")
+          .select("*")
+          .eq("company_id", companyId)
+          .range(from, to);
+        if (error) throw new Error(`Failed to load retailers: ${error.message}`);
+        return (data ?? []).map(normalizeRetailerRow);
+      }, 15000),
       (async () => {
         const colsWithCreatedAt =
           "id, company_id, emp_id, village_id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, custom_responses_json, gps_lat, gps_lng, gps_verified, point_awarded, activity_date, created_at";

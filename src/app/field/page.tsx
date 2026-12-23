@@ -29,6 +29,7 @@ import {
   loadCachedDirectory,
   saveCachedDirectory,
 } from "@/lib/offlineCache";
+import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import {
   flushPendingQueue,
   getPendingCountForEmployee,
@@ -223,6 +224,8 @@ function FieldAppContent({
       ])
         .then(([assigned, all, farmers, retailers, formFieldsByActivity]) => {
           if (!active) return;
+          const normalizedFarmers = farmers.map(normalizeFarmerRow);
+          const normalizedRetailers = retailers.map(normalizeRetailerRow);
           setAssignedVillages(assigned);
           setAllMpsrVillages(all);
           setCachedFieldsByActivity(formFieldsByActivity);
@@ -233,8 +236,8 @@ function FieldAppContent({
             updatedAt: new Date().toISOString(),
             assignedVillages: assigned,
             allMpsrVillages: all,
-            farmers,
-            retailers,
+            farmers: normalizedFarmers,
+            retailers: normalizedRetailers,
             formFieldsByActivity,
           });
         })
