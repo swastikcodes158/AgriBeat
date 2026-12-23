@@ -2,7 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDownlineEmployeeIds } from "@/lib/adminAnalytics";
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
 import { isZonalHeadDesignation } from "@/lib/routing";
-import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
+import {
+  normalizeFarmerRow,
+  normalizeRetailerRow,
+  normalizeVillageMatchKey,
+} from "@/lib/rowNormalizers";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type {
@@ -92,13 +96,16 @@ export async function GET(request: NextRequest) {
         }
       })(),
       fetchPaginated<Farmer>(async (from, to) => {
-        const { data, error } = await supabase
+        const { data, error: farmersError } = await supabase
           .from("farmers")
           .select("*")
           .eq("company_id", companyId)
           .order("id", { ascending: true })
           .range(from, to);
-        if (error) throw new Error(`Failed to load farmers: ${error.message}`);
+        if (farmersError) {
+          console.error("farmersError:", farmersError);
+          throw new Error(`Failed to load farmers: ${farmersError.message}`);
+        }
         return (data ?? []).map(normalizeFarmerRow);
       }, 25000),
       fetchPaginated<Retailer>(async (from, to) => {
@@ -146,8 +153,7 @@ export async function GET(request: NextRequest) {
 
     // ZONAL_HEAD sees ALL company master data (so unmapped preloaded farmers/retailers/villages are never hidden).
     // TBM / SO_SA strictly scopes to downline subtree + matched village_name / place / district.
-    const norm = (s: string | null | undefined) =>
-      String(s ?? "").trim().toLowerCase();
+    const norm = (s: string | null | undefined) => normalizeVillageMatchKey(s);
 
     const scopedVillages = isZonalHead
       ? allVillages

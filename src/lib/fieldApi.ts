@@ -1,6 +1,10 @@
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
 import { isExcludedLegacyFormField } from "@/lib/fieldConstants";
-import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
+import {
+  normalizeFarmerRow,
+  normalizeRetailerRow,
+  normalizeVillageMatchKey,
+} from "@/lib/rowNormalizers";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   Activity,
@@ -114,7 +118,7 @@ export async function addFieldVillage(
 }
 
 function normName(value: string | null | undefined): string {
-  return String(value ?? "").trim().toLowerCase();
+  return normalizeVillageMatchKey(value);
 }
 
 function normMobile10(value: string | null | undefined): string {
@@ -130,14 +134,15 @@ async function fetchCompanyFarmersPaginated(
   const pageSize = 1000;
   const out: Farmer[] = [];
   for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data, error } = await supabase
+    const { data, error: farmersError } = await supabase
       .from("farmers")
       .select("*")
       .eq("company_id", companyId)
       .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
-    if (error) {
-      throw new Error(`Failed to load farmers: ${error.message}`);
+    if (farmersError) {
+      console.error("farmersError:", farmersError);
+      throw new Error(`Failed to load farmers: ${farmersError.message}`);
     }
     const batch = (data ?? []).map(normalizeFarmerRow);
     out.push(...batch);
@@ -154,14 +159,15 @@ async function fetchCompanyRetailersPaginated(
   const pageSize = 1000;
   const out: Retailer[] = [];
   for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data, error } = await supabase
+    const { data, error: retailersError } = await supabase
       .from("retailers")
       .select("*")
       .eq("company_id", companyId)
       .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
-    if (error) {
-      throw new Error(`Failed to load retailers: ${error.message}`);
+    if (retailersError) {
+      console.error("retailersError:", retailersError);
+      throw new Error(`Failed to load retailers: ${retailersError.message}`);
     }
     const batch = (data ?? []).map(normalizeRetailerRow);
     out.push(...batch);

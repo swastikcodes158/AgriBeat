@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BarChart3, MapPin, MapPinOff, MapPinPlus, Search, Store, Users } from "lucide-react";
 import { fetchVillageEntityCounts, getVillageTehsil } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
+import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
 import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
 import { VillageDataModal } from "@/components/field/VillageDataModal";
@@ -49,7 +50,7 @@ export function MyBeatTab({
         const rMap: Record<string, number> = {};
         const byName = new Map<string, string>();
         for (const v of assignedVillages) {
-          byName.set(String(v.village_name ?? "").trim().toLowerCase(), v.id);
+          byName.set(normalizeVillageMatchKey(v.village_name), v.id);
         }
         const ids = new Set(assignedVillages.map((v) => v.id));
         for (const f of dir?.farmers ?? []) {
@@ -57,7 +58,7 @@ export function MyBeatTab({
             f.village_id && ids.has(f.village_id)
               ? f.village_id
               : f.village_name
-                ? byName.get(String(f.village_name).trim().toLowerCase())
+                ? byName.get(normalizeVillageMatchKey(f.village_name))
                 : undefined;
           if (vid) fMap[vid] = (fMap[vid] ?? 0) + 1;
         }
@@ -66,7 +67,7 @@ export function MyBeatTab({
             r.village_id && ids.has(r.village_id)
               ? r.village_id
               : r.place
-                ? byName.get(String(r.place).trim().toLowerCase())
+                ? byName.get(normalizeVillageMatchKey(r.place))
                 : undefined;
           if (vid) rMap[vid] = (rMap[vid] ?? 0) + 1;
         }

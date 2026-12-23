@@ -2,6 +2,13 @@ import type { Farmer, Retailer } from "@/types/database";
 
 type RawRow = Record<string, unknown>;
 
+/**
+ * Collapses repeated whitespace and trims/lowercases for resilient village/place matching.
+ */
+export function normalizeVillageMatchKey(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
 function nonEmptyString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -19,13 +26,14 @@ function toNumberOrNull(value: unknown): number | null {
  */
 export function normalizeFarmerRow(raw: unknown): Farmer {
   const row = (raw && typeof raw === "object" ? raw : {}) as RawRow;
-  const farmerName =
-    nonEmptyString(row.farmer_name) || nonEmptyString(row.name) || "Farmer";
-  const villageName = (
+  const farmerName = String(
+    nonEmptyString(row.farmer_name) || nonEmptyString(row.name) || "Farmer"
+  ).trim();
+  const villageName = String(
     nonEmptyString(row.village_name) ||
-    nonEmptyString(row.village) ||
-    nonEmptyString(row.place) ||
-    ""
+      nonEmptyString(row.village) ||
+      nonEmptyString(row.place) ||
+      ""
   ).trim();
   const district = nonEmptyString(row.district);
   const empId =

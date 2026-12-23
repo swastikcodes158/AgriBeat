@@ -8,6 +8,7 @@ import {
   getVillageTehsil,
 } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
+import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
@@ -41,21 +42,19 @@ export function VillageDataModal({
 
   useEffect(() => {
     let active = true;
-    const vNameLower = String(village.village_name ?? "").trim().toLowerCase();
+    const vNameKey = normalizeVillageMatchKey(village.village_name);
 
     const loadOffline = () => {
       const dir = loadCachedDirectory(companyId, empId);
       const localFarmers = (dir?.farmers ?? []).filter(
         (f) =>
           f.village_id === village.id ||
-          (vNameLower &&
-            String(f.village_name ?? "").trim().toLowerCase() === vNameLower)
+          (vNameKey && normalizeVillageMatchKey(f.village_name) === vNameKey)
       );
       const localRetailers = (dir?.retailers ?? []).filter(
         (r) =>
           r.village_id === village.id ||
-          (vNameLower &&
-            String(r.place ?? "").trim().toLowerCase() === vNameLower)
+          (vNameKey && normalizeVillageMatchKey(r.place) === vNameKey)
       );
       return { localFarmers, localRetailers };
     };

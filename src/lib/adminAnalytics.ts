@@ -6,6 +6,7 @@ import {
   type DateFilter,
 } from "@/lib/adminConstants";
 import { isZonalHeadDesignation, normalizeAccessStatus } from "@/lib/routing";
+import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import type {
   Activity,
   Employee,
@@ -416,8 +417,7 @@ export function computeAdminAnalytics(params: {
     return (v?.district ?? "").trim().toLowerCase() === districtFilterLower;
   };
 
-  const normStr = (v: string | null | undefined) =>
-    String(v ?? "").trim().toLowerCase();
+  const normStr = (v: string | null | undefined) => normalizeVillageMatchKey(v);
   const normMob = (v: string | null | undefined) => {
     const d = String(v ?? "").replace(/\D/g, "");
     return d.length >= 10 ? d.slice(-10) : d;
