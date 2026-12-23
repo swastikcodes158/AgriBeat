@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, MapPin, Plus, Sprout, Users, X } from "lucide-react";
-import { fetchFarmersForVillage } from "@/lib/fieldApi";
+import { Loader2, MapPin, Plus, Sprout, Store, Users, X } from "lucide-react";
+import {
+  fetchFarmersForVillage,
+  fetchRetailersForVillage,
+  getVillageTehsil,
+} from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
 import { loadCachedDirectory } from "@/lib/offlineCache";
-import type { Farmer, VillageBeat } from "@/types/database";
+import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
 interface VillageDataModalProps {
   companyId: string;
@@ -32,33 +36,56 @@ export function VillageDataModal({
   onLogVisit,
 }: VillageDataModalProps) {
   const [farmers, setFarmers] = useState<Farmer[]>([]);
+  const [retailers, setRetailers] = useState<Retailer[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
+    const vNameLower = String(village.village_name ?? "").trim().toLowerCase();
+
+    const loadOffline = () => {
+      const dir = loadCachedDirectory(companyId, empId);
+      const localFarmers = (dir?.farmers ?? []).filter(
+        (f) =>
+          f.village_id === village.id ||
+          (vNameLower &&
+            String(f.village_name ?? "").trim().toLowerCase() === vNameLower)
+      );
+      const localRetailers = (dir?.retailers ?? []).filter(
+        (r) =>
+          r.village_id === village.id ||
+          (vNameLower &&
+            String(r.place ?? "").trim().toLowerCase() === vNameLower)
+      );
+      return { localFarmers, localRetailers };
+    };
+
     const timer = window.setTimeout(() => {
       if (!active) return;
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const dir = loadCachedDirectory(companyId, empId);
-        const local = (dir?.farmers ?? []).filter(
-          (f) => f.village_id === village.id
-        );
-        setFarmers(local);
+        const { localFarmers, localRetailers } = loadOffline();
+        setFarmers(localFarmers);
+        setRetailers(localRetailers);
         setLoading(false);
         return;
       }
 
-      fetchFarmersForVillage(companyId, village.id)
-        .then((rows) => {
-          if (active) setFarmers(rows);
+      Promise.all([
+        fetchFarmersForVillage(companyId, village.id, village.village_name, empId),
+        fetchRetailersForVillage(companyId, village.id, village.village_name, empId),
+      ])
+        .then(([fRows, rRows]) => {
+          if (active) {
+            setFarmers(fRows);
+            setRetailers(rRows);
+          }
         })
         .catch(() => {
-          const dir = loadCachedDirectory(companyId, empId);
+          const { localFarmers, localRetailers } = loadOffline();
           if (active) {
-            setFarmers(
-              (dir?.farmers ?? []).filter((f) => f.village_id === village.id)
-            );
+            setFarmers(localFarmers);
+            setRetailers(localRetailers);
           }
         })
         .finally(() => {
@@ -70,7 +97,7 @@ export function VillageDataModal({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [companyId, empId, village.id]);
+  }, [companyId, empId, village.id, village.village_name]);
 
   const stats = useMemo(() => {
     let lgUsers = 0;
@@ -141,7 +168,9 @@ export function VillageDataModal({
               <MapPin className="h-3 w-3 shrink-0" />
               <span className="truncate">
                 {village.district}
-                {village.taluka ? ` • ${village.taluka}` : ""}
+                {getVillageTehsil(village)
+                  ? ` • ${getVillageTehsil(village)}`
+                  : ""}
               </span>
               <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold">
                 {stats.total} {t(lang, "farmersCount")}
@@ -222,6 +251,32 @@ export function VillageDataModal({
                       {stats.nonLg} ({stats.nonLgPct}%)
                     </span>
                   </div>
+                </div>
+              </section>
+
+              {/* Village Corn Potential Strip (Rabi & Kharif KG) */}
+              <section className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-center">
+                  <p className="truncate text-[10px] font-bold text-amber-800">
+                    {t(lang, "rabiPotentialShort")} (KG)
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-950">
+                    {Number(village.rabi_corn_potential_kg ?? 0).toLocaleString(
+                      "en-IN"
+                    )}{" "}
+                    <span className="text-[10px] font-semibold">kg</span>
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-center">
+                  <p className="truncate text-[10px] font-bold text-emerald-800">
+                    {t(lang, "kharifPotentialShort")} (KG)
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-emerald-950">
+                    {Number(
+                      village.kharif_corn_potential_kg ?? 0
+                    ).toLocaleString("en-IN")}{" "}
+                    <span className="text-[10px] font-semibold">kg</span>
+                  </p>
                 </div>
               </section>
 
@@ -318,6 +373,70 @@ export function VillageDataModal({
                                 {f.kh27_planned_pkts ?? 0}
                               </strong>
                             </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+              {/* Retailer List */}
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 bg-sky-50/70 px-3.5 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-950">
+                    <Store className="h-3.5 w-3.5 text-sky-700" />
+                    {t(lang, "retailersInVillage")}
+                  </span>
+                  <span className="text-[11px] font-bold text-sky-800">
+                    {retailers.length}
+                  </span>
+                </div>
+
+                {retailers.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-slate-500">
+                    {t(lang, "noRetailersInVillage")}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {retailers.map((r) => {
+                      const count = Number(r.survey_count ?? 0);
+                      return (
+                        <li
+                          key={r.id}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="truncate text-sm font-bold text-slate-900">
+                                {r.firm_name}
+                              </p>
+                              <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 ring-1 ring-indigo-200/70">
+                                {count}{" "}
+                                {count === 1
+                                  ? t(lang, "surveySingularPill")
+                                  : t(lang, "surveysPill")}
+                              </span>
+                            </div>
+                            <p className="font-mono text-[11px] text-slate-500">
+                              {r.mobile}
+                              {r.place ? ` • ${r.place}` : ""}
+                            </p>
+                          </div>
+
+                          <div className="shrink-0 text-right text-[11px]">
+                            {Number(r.counter_potential_kg ?? 0) > 0 && (
+                              <p className="font-bold text-emerald-800">
+                                {Number(r.counter_potential_kg).toLocaleString(
+                                  "en-IN"
+                                )}{" "}
+                                kg
+                              </p>
+                            )}
+                            {r.kh27_sales_plan && (
+                              <p className="text-[10px] font-semibold text-slate-500">
+                                {r.kh27_sales_plan}
+                              </p>
+                            )}
                           </div>
                         </li>
                       );

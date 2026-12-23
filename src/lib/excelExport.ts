@@ -5,6 +5,7 @@ import {
 } from "@/lib/adminAnalytics";
 import { fetchAdminDataset } from "@/lib/adminApi";
 import type { DateFilter } from "@/lib/adminConstants";
+import { getVillageTehsil } from "@/lib/fieldApi";
 import { formatDate, formatEmploymentType } from "@/lib/routing";
 import type { Employee, Json } from "@/types/database";
 
@@ -208,8 +209,28 @@ export async function exportCorporateExcelReport(
     : "All MPSR Data Till Date";
 
   // ------------------------------------------------------------------
-  // TAB 1: Executive Summary
+  // TAB 1: Executive Summary (incl. Villages & Corn Potential KG)
   // ------------------------------------------------------------------
+  const scopedVillagesList = dataset.villages.filter((v) => {
+    const inScope =
+      !options.scopedEmployeeIds ||
+      Boolean(v.assigned_emp_id && scopedEmpIds.has(v.assigned_emp_id));
+    if (!inScope) return false;
+    if (districtLower) {
+      return (v.district ?? "").trim().toLowerCase() === districtLower;
+    }
+    return true;
+  });
+
+  const totalRabiPotentialKg = scopedVillagesList.reduce(
+    (sum, v) => sum + Number(v.rabi_corn_potential_kg ?? 0),
+    0
+  );
+  const totalKharifPotentialKg = scopedVillagesList.reduce(
+    (sum, v) => sum + Number(v.kharif_corn_potential_kg ?? 0),
+    0
+  );
+
   const summaryRows: Array<Array<string | number>> = [
     ["AgriBeat — Corporate MPSR Report", ""],
     ["Company", options.companyCode],
@@ -224,6 +245,8 @@ export async function exportCorporateExcelReport(
     ["Total Agri Land (Acres)", analytics.kpis.totalAcres],
     ["KH26 Pkts Sown", analytics.kpis.kh26Pkts],
     ["KH27 Planned Pkts", analytics.kpis.kh27PlannedPkts],
+    ["Total Rabi Corn Potential (KG)", totalRabiPotentialKg],
+    ["Total Kharif Corn Potential (KG)", totalKharifPotentialKg],
     ["Overall GPS Verified %", `${analytics.kpis.gpsVerifiedPct}%`],
     ["", ""],
     [
@@ -253,6 +276,35 @@ export async function exportCorporateExcelReport(
       d.kh27PlannedPkts,
       d.surveysCount,
     ]),
+    ["", ""],
+    [
+      "VILLAGES & CORN POTENTIAL BREAKDOWN",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ],
+    [
+      "Village Name",
+      "District",
+      "Tehsil",
+      "Rabi Corn Potential (KG)",
+      "Kharif Corn Potential (KG)",
+      "Total Potential (KG)",
+    ],
+    ...scopedVillagesList.map((v) => {
+      const rabi = Number(v.rabi_corn_potential_kg ?? 0);
+      const kharif = Number(v.kharif_corn_potential_kg ?? 0);
+      return [
+        v.village_name,
+        v.district,
+        getVillageTehsil(v),
+        rabi,
+        kharif,
+        rabi + kharif,
+      ];
+    }),
   ];
 
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
@@ -266,6 +318,7 @@ export async function exportCorporateExcelReport(
     "Employee Name",
     "Designation",
     "District",
+    "Tehsil",
     "Village",
     "Activity Type",
     "Sub-Type",
@@ -293,6 +346,7 @@ export async function exportCorporateExcelReport(
       emp?.name ?? "",
       emp?.designation ?? "",
       v?.district ?? "",
+      getVillageTehsil(v),
       v?.village_name ?? "",
       act.activity_type,
       act.sub_type ?? "",
@@ -309,7 +363,7 @@ export async function exportCorporateExcelReport(
   });
 
   const wsActivities = XLSX.utils.aoa_to_sheet([activityHeaders, ...activityRows]);
-  autoSizeWorksheetColumns(XLSX, wsActivities, [8], 72);
+  autoSizeWorksheetColumns(XLSX, wsActivities, [9], 72);
   XLSX.utils.book_append_sheet(wb, wsActivities, "Field Activity Log");
 
   // ------------------------------------------------------------------
@@ -319,6 +373,7 @@ export async function exportCorporateExcelReport(
     "Farmer Name",
     "10-Digit Mobile",
     "District",
+    "Tehsil",
     "Village",
     "User Status",
     "Total Agri Land (Acres)",
@@ -334,6 +389,7 @@ export async function exportCorporateExcelReport(
       f.name,
       String(f.mobile ?? ""),
       v?.district ?? "",
+      getVillageTehsil(v),
       v?.village_name ?? "",
       f.user_status ?? "",
       Number(f.total_acres ?? 0),

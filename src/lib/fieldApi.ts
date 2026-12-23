@@ -11,39 +11,60 @@ import type {
   VillageBeat,
 } from "@/types/database";
 
+export function getVillageTehsil(
+  village: Pick<VillageBeat, "tehsil" | "taluka"> | null | undefined
+): string {
+  if (!village) return "";
+  return String(village.tehsil || village.taluka || "").trim();
+}
+
 export async function fetchFieldVillages(
   companyId: string,
   assignedEmpId?: string
 ): Promise<VillageBeat[]> {
   const supabase = getSupabaseClient();
-  let query = supabase
-    .from("villages_beat")
-    .select(
-      "id, company_id, region_name, district, taluka, village_name, lat, lng, assigned_emp_id, beat_day"
-    )
-    .eq("company_id", companyId)
-    .eq("region_name", REGION_NAME);
+  const colsExtended =
+    "id, company_id, region_name, district, taluka, tehsil, village_name, rabi_corn_potential_kg, kharif_corn_potential_kg, lat, lng, assigned_emp_id, beat_day";
+  const colsBase =
+    "id, company_id, region_name, district, taluka, village_name, lat, lng, assigned_emp_id, beat_day";
 
-  if (assignedEmpId) {
-    query = query.eq("assigned_emp_id", assignedEmpId);
+  const runQuery = async (cols: string) => {
+    let query = supabase
+      .from("villages_beat")
+      .select(cols)
+      .eq("company_id", companyId)
+      .eq("region_name", REGION_NAME);
+
+    if (assignedEmpId) {
+      query = query.eq("assigned_emp_id", assignedEmpId);
+    }
+
+    return query
+      .order("village_name", { ascending: true })
+      .order("district", { ascending: true });
+  };
+
+  const primary = await runQuery(colsExtended);
+  if (!primary.error) {
+    return (primary.data ?? []) as unknown as VillageBeat[];
   }
 
-  const { data, error } = await query
-    .order("village_name", { ascending: true })
-    .order("district", { ascending: true });
-
-  if (error) {
-    throw new Error(`Failed to load villages: ${error.message}`);
+  const fallback = await runQuery(colsBase);
+  if (fallback.error) {
+    throw new Error(`Failed to load villages: ${fallback.error.message}`);
   }
 
-  return (data ?? []) as VillageBeat[];
+  return (fallback.data ?? []) as unknown as VillageBeat[];
 }
 
 export interface AddFieldVillageInput {
   companyId: string;
   empId: string;
   district: string;
+  tehsil: string;
   villageName: string;
+  rabiCornPotentialKg: number;
+  kharifCornPotentialKg: number;
   lat: number | null;
   lng: number | null;
 }
@@ -57,7 +78,10 @@ export async function addFieldVillage(
     p_emp_id: input.empId,
     p_region: REGION_NAME,
     p_district: input.district.trim(),
+    p_tehsil: input.tehsil.trim(),
     p_village_name: input.villageName.trim(),
+    p_rabi_corn_potential_kg: Number(input.rabiCornPotentialKg),
+    p_kharif_corn_potential_kg: Number(input.kharifCornPotentialKg),
     p_lat: input.lat,
     p_lng: input.lng,
   });
@@ -88,25 +112,176 @@ export async function addFieldVillage(
   return village;
 }
 
-export async function fetchFarmersForVillage(
+function normName(value: string | null | undefined): string {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+function normMobile10(value: string | null | undefined): string {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+const FARMER_COLS_EXTENDED =
+  "id, company_id, emp_id, mobile, name, village_id, village_name, district, total_acres, user_status, is_lg_user, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
+const FARMER_COLS_BASE =
+  "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at";
+
+const RETAILER_COLS_EXTENDED =
+  "id, company_id, emp_id, mobile, firm_name, place, district, village_id, kh27_sales_plan, counter_potential_kg, survey_count, last_visited_at";
+const RETAILER_COLS_BASE =
+  "id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at";
+
+async function fetchCompanyFarmersPaginated(
   companyId: string,
-  villageId: string
+  maxRows = 10000
 ): Promise<Farmer[]> {
   const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from("farmers")
-    .select(
-      "id, company_id, mobile, name, village_id, total_acres, user_status, kh26_pkts, kh27_planned_pkts, survey_count, last_visited_at"
-    )
-    .eq("company_id", companyId)
-    .eq("village_id", villageId)
-    .order("name", { ascending: true });
+  const pageSize = 1000;
+  const load = async (cols: string): Promise<Farmer[]> => {
+    const out: Farmer[] = [];
+    for (let offset = 0; offset < maxRows; offset += pageSize) {
+      const { data, error } = await supabase
+        .from("farmers")
+        .select(cols)
+        .eq("company_id", companyId)
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const batch = (data ?? []) as unknown as Farmer[];
+      out.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return out;
+  };
+  try {
+    return await load(FARMER_COLS_EXTENDED);
+  } catch {
+    return load(FARMER_COLS_BASE);
+  }
+}
 
-  if (error) {
-    throw new Error(`Failed to load village farmers: ${error.message}`);
+async function fetchCompanyRetailersPaginated(
+  companyId: string,
+  maxRows = 5000
+): Promise<Retailer[]> {
+  const supabase = getSupabaseClient();
+  const pageSize = 1000;
+  const load = async (cols: string): Promise<Retailer[]> => {
+    const out: Retailer[] = [];
+    for (let offset = 0; offset < maxRows; offset += pageSize) {
+      const { data, error } = await supabase
+        .from("retailers")
+        .select(cols)
+        .eq("company_id", companyId)
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const batch = (data ?? []) as unknown as Retailer[];
+      out.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return out;
+  };
+  try {
+    return await load(RETAILER_COLS_EXTENDED);
+  } catch {
+    return load(RETAILER_COLS_BASE);
+  }
+}
+
+export async function fetchFarmersForVillage(
+  companyId: string,
+  villageId: string,
+  villageName?: string,
+  empId?: string
+): Promise<Farmer[]> {
+  const all = await fetchCompanyFarmersPaginated(companyId);
+  const vNameNorm = normName(villageName);
+  return all
+    .filter((f) => {
+      if (f.village_id === villageId) return true;
+      if (vNameNorm && normName(f.village_name) === vNameNorm) {
+        return !empId || !f.emp_id || f.emp_id === empId;
+      }
+      return false;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function fetchRetailersForVillage(
+  companyId: string,
+  villageId: string,
+  villageName?: string,
+  empId?: string
+): Promise<Retailer[]> {
+  const all = await fetchCompanyRetailersPaginated(companyId);
+  const vNameNorm = normName(villageName);
+  return all
+    .filter((r) => {
+      if (r.village_id === villageId) return true;
+      if (vNameNorm && normName(r.place) === vNameNorm) {
+        return !empId || !r.emp_id || r.emp_id === empId;
+      }
+      return false;
+    })
+    .sort((a, b) => a.firm_name.localeCompare(b.firm_name));
+}
+
+export async function fetchVillageEntityCounts(
+  companyId: string,
+  villages: VillageBeat[],
+  empId?: string
+): Promise<{
+  farmerCounts: Record<string, number>;
+  retailerCounts: Record<string, number>;
+}> {
+  if (villages.length === 0) {
+    return { farmerCounts: {}, retailerCounts: {} };
+  }
+  const [farmers, retailers] = await Promise.all([
+    fetchCompanyFarmersPaginated(companyId),
+    fetchCompanyRetailersPaginated(companyId),
+  ]);
+
+  const idByName = new Map<string, string[]>();
+  const idSet = new Set<string>();
+  for (const v of villages) {
+    idSet.add(v.id);
+    const n = normName(v.village_name);
+    if (n) {
+      const list = idByName.get(n) ?? [];
+      list.push(v.id);
+      idByName.set(n, list);
+    }
   }
 
-  return (data ?? []) as Farmer[];
+  const farmerCounts: Record<string, number> = {};
+  for (const f of farmers) {
+    let matchedId: string | null = null;
+    if (f.village_id && idSet.has(f.village_id)) {
+      matchedId = f.village_id;
+    } else if (f.village_name && (!empId || !f.emp_id || f.emp_id === empId)) {
+      const ids = idByName.get(normName(f.village_name));
+      if (ids && ids.length > 0) matchedId = ids[0];
+    }
+    if (matchedId) {
+      farmerCounts[matchedId] = (farmerCounts[matchedId] ?? 0) + 1;
+    }
+  }
+
+  const retailerCounts: Record<string, number> = {};
+  for (const r of retailers) {
+    let matchedId: string | null = null;
+    if (r.village_id && idSet.has(r.village_id)) {
+      matchedId = r.village_id;
+    } else if (r.place && (!empId || !r.emp_id || r.emp_id === empId)) {
+      const ids = idByName.get(normName(r.place));
+      if (ids && ids.length > 0) matchedId = ids[0];
+    }
+    if (matchedId) {
+      retailerCounts[matchedId] = (retailerCounts[matchedId] ?? 0) + 1;
+    }
+  }
+
+  return { farmerCounts, retailerCounts };
 }
 
 export async function fetchFarmerCountsByVillage(
@@ -290,7 +465,7 @@ export interface SaveRetailerInput {
   firmName: string;
   place: string;
   villageId: string;
-  kh27SalesPlan: string | null;
+  kh27SalesPlan?: string | null;
 }
 
 export async function upsertRetailerRecord(
@@ -299,14 +474,24 @@ export async function upsertRetailerRecord(
   const supabase = getSupabaseClient();
 
   if (input.existingId) {
+    const updatePayload: {
+      firm_name: string;
+      place: string | null;
+      village_id: string;
+      kh27_sales_plan?: string | null;
+    } = {
+      firm_name: input.firmName.trim(),
+      place: input.place.trim() || null,
+      village_id: input.villageId,
+    };
+    // Preserve existing kh27_sales_plan when not explicitly passed from /field
+    if (input.kh27SalesPlan !== undefined) {
+      updatePayload.kh27_sales_plan = input.kh27SalesPlan;
+    }
+
     const { data, error } = await supabase
       .from("retailers")
-      .update({
-        firm_name: input.firmName.trim(),
-        place: input.place.trim() || null,
-        village_id: input.villageId,
-        kh27_sales_plan: input.kh27SalesPlan,
-      })
+      .update(updatePayload)
       .eq("id", input.existingId)
       .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
       .single();
@@ -325,7 +510,7 @@ export async function upsertRetailerRecord(
       firm_name: input.firmName.trim(),
       place: input.place.trim() || null,
       village_id: input.villageId,
-      kh27_sales_plan: input.kh27SalesPlan,
+      kh27_sales_plan: input.kh27SalesPlan ?? null,
     })
     .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
     .single();
@@ -334,6 +519,86 @@ export async function upsertRetailerRecord(
     throw new Error(`Retailer save failed: ${error.message}`);
   }
   return data as Retailer;
+}
+
+/**
+ * Fetches the most recent activity record for a scanned farmer mobile number
+ * so the employee can cross-check and edit older answers.
+ */
+export async function fetchLatestFarmerActivity(
+  companyId: string,
+  mobile: string
+): Promise<Activity | null> {
+  const supabase = getSupabaseClient();
+  const colsWithCreatedAt =
+    "id, company_id, emp_id, village_id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, custom_responses_json, gps_lat, gps_lng, gps_verified, point_awarded, activity_date, created_at";
+  const colsBase =
+    "id, company_id, emp_id, village_id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, custom_responses_json, gps_lat, gps_lng, gps_verified, point_awarded, activity_date";
+
+  const primary = await supabase
+    .from("activities")
+    .select(colsWithCreatedAt)
+    .eq("company_id", companyId)
+    .eq("subject_mobile", mobile)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!primary.error) {
+    return (primary.data as unknown as Activity | null) ?? null;
+  }
+
+  const fallback = await supabase
+    .from("activities")
+    .select(colsBase)
+    .eq("company_id", companyId)
+    .eq("subject_mobile", mobile)
+    .order("activity_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (fallback.error) {
+    return null;
+  }
+  return (fallback.data as unknown as Activity | null) ?? null;
+}
+
+/**
+ * Updates an existing activity row in-place via authenticated PATCH /api/field/activities/[id]
+ * (RLS-safe: verifies caller owns the row or is ZONAL_HEAD).
+ */
+export async function updatePreviousFarmerActivity(
+  activityId: string,
+  updates: {
+    villageId?: string;
+    hybridName?: string | null;
+    farmerId?: string | null;
+    customResponsesJson: Json;
+  }
+): Promise<Activity> {
+  const res = await fetch(`/api/field/activities/${encodeURIComponent(activityId)}`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      village_id: updates.villageId,
+      hybrid_name: updates.hybridName ?? null,
+      farmer_id: updates.farmerId ?? null,
+      custom_responses_json: updates.customResponsesJson,
+    }),
+  });
+
+  const payload = (await res.json().catch(() => null)) as {
+    activity?: Activity;
+    error?: string;
+  } | null;
+
+  if (!res.ok || !payload?.activity) {
+    throw new Error(
+      payload?.error || "Failed to update previous activity record."
+    );
+  }
+  return payload.activity;
 }
 
 export async function fetchAllFarmersForCache(
@@ -447,9 +712,13 @@ export interface RecentSurveyDisplay {
 
 export interface EmployeeDashboardMetrics {
   totalActivities: number;
+  appActivitiesCount: number;
+  historicalVisitsTotal: number;
   activitiesToday: number;
   farmerVisits: number;
+  mappedFarmersCount: number;
   retailerVisits: number;
+  mappedRetailersCount: number;
   demoVisits: number;
   presaCount: number;
   posaCount: number;
@@ -479,37 +748,54 @@ export async function fetchEmployeeDashboardData(
     activity_date: string;
   };
 
-  // Paginate through all activities logged by this employee for accurate lifetime KPIs
-  const activities: ActivityRow[] = [];
-  const pageSize = 1000;
-  const maxRows = 10000;
+  // Load app activities + company farmers/retailers in parallel for unified aggregation
+  const [activities, allFarmers, allRetailers] = await Promise.all([
+    (async () => {
+      const list: ActivityRow[] = [];
+      const pageSize = 1000;
+      const maxRows = 10000;
+      for (let offset = 0; offset < maxRows; offset += pageSize) {
+        const { data: actData, error } = await supabase
+          .from("activities")
+          .select(
+            "id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, village_id, gps_verified, activity_date"
+          )
+          .eq("company_id", companyId)
+          .eq("emp_id", empId)
+          .order("activity_date", { ascending: false })
+          .range(offset, offset + pageSize - 1);
 
-  for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data: actData, error } = await supabase
-      .from("activities")
-      .select(
-        "id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, village_id, gps_verified, activity_date"
-      )
-      .eq("company_id", companyId)
-      .eq("emp_id", empId)
-      .order("activity_date", { ascending: false })
-      .range(offset, offset + pageSize - 1);
+        if (error) {
+          throw new Error(`Failed to load dashboard activities: ${error.message}`);
+        }
+        const batch = (actData ?? []) as ActivityRow[];
+        list.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      return list;
+    })(),
+    fetchCompanyFarmersPaginated(companyId).catch(() => [] as Farmer[]),
+    fetchCompanyRetailersPaginated(companyId).catch(() => [] as Retailer[]),
+  ]);
 
-    if (error) {
-      throw new Error(`Failed to load dashboard activities: ${error.message}`);
-    }
-
-    const batch = (actData ?? []) as ActivityRow[];
-    activities.push(...batch);
-    if (batch.length < pageSize) break;
+  const assignedVillageIds = new Set(villages.map((v) => v.id).filter(Boolean));
+  const villageIdsByName = new Map<string, string[]>();
+  for (const v of villages) {
+    const n = normName(v.village_name);
+    if (!n) continue;
+    const list = villageIdsByName.get(n) ?? [];
+    list.push(v.id);
+    villageIdsByName.set(n, list);
   }
 
-  let farmerVisits = 0;
-  let retailerVisits = 0;
+  let appFarmerVisits = 0;
+  let appRetailerVisits = 0;
   let demoVisits = 0;
   let presaCount = 0;
   let posaCount = 0;
 
+  const appFarmerByMobile = new Map<string, number>();
+  const appRetailerByMobile = new Map<string, number>();
   const visitedSet = new Set<string>();
   const todayRows: ActivityRow[] = [];
 
@@ -519,65 +805,91 @@ export async function fetchEmployeeDashboardData(
       todayRows.push(a);
     }
 
-    const type = String(a.activity_type ?? "").trim();
-    if (type === "One to One Farmer Visit") farmerVisits += 1;
-    else if (type === "One to One Retailer Visit") retailerVisits += 1;
-    else if (type === "Demo / Commercial Hybrid Visit") demoVisits += 1;
-    else if (type === "PRESA RB 26") presaCount += 1;
-    else if (type === "POSA KH 26") posaCount += 1;
+    const typeLower = String(a.activity_type ?? "").trim().toLowerCase();
+    const mob = normMobile10(a.subject_mobile);
+    if (typeLower.includes("retailer")) {
+      appRetailerVisits += 1;
+      if (mob) appRetailerByMobile.set(mob, (appRetailerByMobile.get(mob) ?? 0) + 1);
+    } else if (typeLower.includes("demo")) {
+      demoVisits += 1;
+    } else if (typeLower.includes("presa")) {
+      presaCount += 1;
+    } else if (typeLower.includes("posa")) {
+      posaCount += 1;
+    } else if (typeLower.includes("farmer")) {
+      appFarmerVisits += 1;
+      if (mob) appFarmerByMobile.set(mob, (appFarmerByMobile.get(mob) ?? 0) + 1);
+    }
   }
 
-  // Sum KH27 planned packets across mapped farmers in the employee's assigned villages
+  // Scope farmers belonging to this employee (emp_id OR assigned village_id OR matched village_name)
+  const scopedFarmers = allFarmers.filter((f) => {
+    if (f.emp_id && f.emp_id === empId) return true;
+    if (f.village_id && assignedVillageIds.has(f.village_id)) return true;
+    if (f.village_name && villageIdsByName.has(normName(f.village_name))) {
+      return true;
+    }
+    return false;
+  });
+
+  // Scope retailers belonging to this employee (emp_id OR assigned village_id OR matched place)
+  const scopedRetailers = allRetailers.filter((r) => {
+    if (r.emp_id && r.emp_id === empId) return true;
+    if (r.village_id && assignedVillageIds.has(r.village_id)) return true;
+    if (r.place && villageIdsByName.has(normName(r.place))) {
+      return true;
+    }
+    return false;
+  });
+
+  // Zero double-counting historical visits from Supabase master tables
+  let historicalFarmerVisits = 0;
   let kh27PlannedPktsTotal = 0;
-  const assignedVillageIds = villages.map((v) => v.id).filter(Boolean);
-  if (assignedVillageIds.length > 0) {
-    const chunkSize = 100;
-    for (let i = 0; i < assignedVillageIds.length; i += chunkSize) {
-      const chunk = assignedVillageIds.slice(i, i + chunkSize);
-      const { data: fPkts } = await supabase
-        .from("farmers")
-        .select("kh27_planned_pkts")
-        .eq("company_id", companyId)
-        .in("village_id", chunk)
-        .limit(5000);
-      for (const row of fPkts ?? []) {
-        kh27PlannedPktsTotal += Math.max(0, Number(row.kh27_planned_pkts ?? 0));
+  for (const f of scopedFarmers) {
+    kh27PlannedPktsTotal += Math.max(0, Number(f.kh27_planned_pkts ?? 0));
+    const mob = normMobile10(f.mobile);
+    const appCnt = mob ? (appFarmerByMobile.get(mob) ?? 0) : 0;
+    const rawCnt = Math.max(0, Number(f.survey_count ?? 0));
+    const hist = Math.max(0, rawCnt - appCnt);
+    historicalFarmerVisits += hist;
+
+    if (rawCnt > 0) {
+      if (f.village_id && assignedVillageIds.has(f.village_id)) {
+        visitedSet.add(f.village_id);
+      } else if (f.village_name) {
+        const ids = villageIdsByName.get(normName(f.village_name));
+        if (ids) ids.forEach((id) => visitedSet.add(id));
       }
     }
   }
 
+  let historicalRetailerVisits = 0;
+  for (const r of scopedRetailers) {
+    const mob = normMobile10(r.mobile);
+    const appCnt = mob ? (appRetailerByMobile.get(mob) ?? 0) : 0;
+    const rawCnt = Math.max(0, Number(r.survey_count ?? 0));
+    const hist = Math.max(0, rawCnt - appCnt);
+    historicalRetailerVisits += hist;
+
+    if (rawCnt > 0) {
+      if (r.village_id && assignedVillageIds.has(r.village_id)) {
+        visitedSet.add(r.village_id);
+      } else if (r.place) {
+        const ids = villageIdsByName.get(normName(r.place));
+        if (ids) ids.forEach((id) => visitedSet.add(id));
+      }
+    }
+  }
+
+  const historicalVisitsTotal = historicalFarmerVisits + historicalRetailerVisits;
+  const totalActivities = activities.length + historicalVisitsTotal;
+
   // Lookup farmer/retailer names only for today's recent list (fast on mobile 4G)
   const recentSlice = todayRows.slice(0, 20);
-  const farmerIds = Array.from(
-    new Set(recentSlice.map((a) => a.farmer_id).filter(Boolean) as string[])
-  );
-  const retailerIds = Array.from(
-    new Set(recentSlice.map((a) => a.retailer_id).filter(Boolean) as string[])
-  );
-
-  const farmerNameMap = new Map<string, string>();
-  if (farmerIds.length > 0) {
-    const { data: fData } = await supabase
-      .from("farmers")
-      .select("id, name")
-      .in("id", farmerIds);
-    for (const f of fData ?? []) {
-      farmerNameMap.set(f.id, f.name);
-    }
-  }
-
-  const retailerNameMap = new Map<string, string>();
-  if (retailerIds.length > 0) {
-    const { data: rData } = await supabase
-      .from("retailers")
-      .select("id, firm_name")
-      .in("id", retailerIds);
-    for (const r of rData ?? []) {
-      retailerNameMap.set(r.id, r.firm_name);
-    }
-  }
-
+  const farmerNameMap = new Map(allFarmers.map((f) => [f.id, f.name]));
+  const retailerNameMap = new Map(allRetailers.map((r) => [r.id, r.firm_name]));
   const villageNameMap = new Map(villages.map((v) => [v.id, v.village_name]));
+
   const recentToday: RecentSurveyDisplay[] = recentSlice.map((a) => {
     const subjectName =
       (a.farmer_id ? farmerNameMap.get(a.farmer_id) : undefined) ||
@@ -600,10 +912,14 @@ export async function fetchEmployeeDashboardData(
   });
 
   return {
-    totalActivities: activities.length,
+    totalActivities,
+    appActivitiesCount: activities.length,
+    historicalVisitsTotal,
     activitiesToday: todayRows.length,
-    farmerVisits,
-    retailerVisits,
+    farmerVisits: appFarmerVisits + historicalFarmerVisits,
+    mappedFarmersCount: scopedFarmers.length,
+    retailerVisits: appRetailerVisits + historicalRetailerVisits,
+    mappedRetailersCount: scopedRetailers.length,
     demoVisits,
     presaCount,
     posaCount,

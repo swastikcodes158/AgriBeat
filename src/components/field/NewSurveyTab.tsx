@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   AlertCircle,
   FlaskConical,
+  History,
   Loader2,
   LocateFixed,
+  PencilLine,
   Send,
   Sprout,
   Store,
@@ -14,21 +16,23 @@ import {
 } from "lucide-react";
 import {
   ACTIVITY_TYPES,
-  RETAILER_KH27_PLAN_OPTIONS,
   RETAILER_SURVEY_SUBTYPES,
   getActivityMode,
   getFarmerSegmentMeta,
   isExcludedLegacyFormField,
+  matchesFarmerSegment,
   resolveFarmerSegment,
   type ActivityType,
 } from "@/lib/fieldConstants";
 import {
   fetchActiveFormFields,
   fetchEmployeeTotalPoints,
+  fetchLatestFarmerActivity,
   getLocalIsoDate,
   insertActivityRecord,
   scanFarmerByMobile,
   scanRetailerByMobile,
+  updatePreviousFarmerActivity,
   upsertFarmerRecord,
   upsertRetailerRecord,
   type InsertActivityInput,
@@ -59,7 +63,9 @@ import {
 } from "@/components/field/MobileScanCard";
 import type { ToastPayload } from "@/components/field/SurveyToast";
 import { VillageBeatSelector } from "@/components/field/VillageBeatSelector";
+import { formatDate } from "@/lib/routing";
 import type {
+  Activity,
   Company,
   Employee,
   Farmer,
@@ -68,6 +74,34 @@ import type {
   Retailer,
   VillageBeat,
 } from "@/types/database";
+
+const INTERNAL_RESPONSE_KEYS = new Set([
+  "kh26_pkts",
+  "kh27_planned_pkts",
+  "user_status",
+  "is_lg_user",
+  "farmer_segment",
+  "retailer_survey_type",
+  "kh27_sales_plan",
+]);
+
+function extractCustomResponseMap(json: Json | null | undefined): CustomResponseMap {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return {};
+  const map: CustomResponseMap = {};
+  for (const [k, v] of Object.entries(json)) {
+    if (INTERNAL_RESPONSE_KEYS.has(k) || v === null || v === undefined) continue;
+    if (
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean"
+    ) {
+      map[k] = v;
+    } else if (Array.isArray(v)) {
+      map[k] = v.map((item) => String(item));
+    }
+  }
+  return map;
+}
 
 const ACTIVITY_ICONS = {
   "One to One Farmer Visit": UserCheck,
@@ -125,9 +159,11 @@ export function NewSurveyTab({
   const [scanFromCache, setScanFromCache] = useState(false);
   const [autoFilledVillageHint, setAutoFilledVillageHint] = useState(false);
 
-  // Farmer fields + explicit LG user selection
+  // Farmer fields + explicit LG User / LG Non-User selection
   const [existingFarmer, setExistingFarmer] = useState<Farmer | null>(null);
-  const [isExistingFarmer, setIsExistingFarmer] = useState<boolean>(false);
+  const [previousActivity, setPreviousActivity] = useState<Activity | null>(null);
+  const [previousCustomValues, setPreviousCustomValues] =
+    useState<CustomResponseMap | null>(null);
   const [isLgUser, setIsLgUser] = useState<boolean>(false);
   const [farmerName, setFarmerName] = useState("");
   const [totalAcres, setTotalAcres] = useState("");
@@ -135,12 +171,11 @@ export function NewSurveyTab({
   const [kh27PlannedPkts, setKh27PlannedPkts] = useState("0");
   const [hybridName, setHybridName] = useState("");
 
-  // Retailer fields + 4 Survey Sub-Types
+  // Retailer fields + 2 Activity Types (POG & Sales Plan)
   const [existingRetailer, setExistingRetailer] = useState<Retailer | null>(null);
   const [retailerSubType, setRetailerSubType] = useState<string>("");
   const [firmName, setFirmName] = useState("");
   const [place, setPlace] = useState("");
-  const [kh27SalesPlan, setKh27SalesPlan] = useState<string>("");
 
   // Standalone PRESA / POSA fields
   const isGroupCampaign = mode === "presa" || mode === "posa";
@@ -161,7 +196,9 @@ export function NewSurveyTab({
   const [customValues, setCustomValues] = useState<CustomResponseMap>({});
 
   // Submit state
-  const [submitPhase, setSubmitPhase] = useState<"idle" | "gps" | "saving">("idle");
+  const [submitPhase, setSubmitPhase] = useState<
+    "idle" | "gps" | "saving" | "updating_prev"
+  >("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const selectedVillage = useMemo(
@@ -169,13 +206,13 @@ export function NewSurveyTab({
     [assignedVillages, selectedVillageId]
   );
 
-  // Active farmer segment (4-segment engine)
+  // Active farmer segment (2-category engine: LG User | LG Non-User)
   const activeFarmerSegment = useMemo(() => {
     if (mode !== "farmer" || scanState === "idle") return null;
-    return resolveFarmerSegment(isExistingFarmer, isLgUser);
-  }, [isExistingFarmer, isLgUser, mode, scanState]);
+    return resolveFarmerSegment(isLgUser);
+  }, [isLgUser, mode, scanState]);
 
-  // Active retailer segment (4 retailer survey sub-types)
+  // Active retailer segment (2 retailer activity types: POG | Sales Plan)
   const activeRetailerSegment = useMemo(() => {
     if (mode !== "retailer" || !retailerSubType) return null;
     return (
@@ -189,10 +226,9 @@ export function NewSurveyTab({
     const cleanRows = rawFormFields.filter((f) => !isExcludedLegacyFormField(f));
     if (mode === "farmer") {
       if (!activeFarmerSegment) return [];
-      return cleanRows.filter((f) => {
-        const seg = String(f.farmer_segment ?? "all").trim().toLowerCase();
-        return !seg || seg === "all" || seg === activeFarmerSegment;
-      });
+      return cleanRows.filter((f) =>
+        matchesFarmerSegment(f.farmer_segment, activeFarmerSegment)
+      );
     }
     if (mode === "retailer") {
       if (!activeRetailerSegment) return [];
@@ -207,14 +243,11 @@ export function NewSurveyTab({
   const segmentBadge = useMemo(() => {
     if (mode === "farmer" && activeFarmerSegment) {
       const meta = getFarmerSegmentMeta(activeFarmerSegment);
-      const labelMap = {
-        existing_lg_user: t(lang, "segmentExistingLg"),
-        existing_non_lg: t(lang, "segmentExistingNonLg"),
-        new_lg_user: t(lang, "segmentNewLg"),
-        new_non_lg: t(lang, "segmentNewNonLg"),
-      } as const;
       return {
-        label: labelMap[activeFarmerSegment],
+        label:
+          activeFarmerSegment === "lg_user"
+            ? t(lang, "segmentLgUser")
+            : t(lang, "segmentLgNonUser"),
         className: meta.badgeClass,
       };
     }
@@ -304,7 +337,8 @@ export function NewSurveyTab({
     setScanFromCache(false);
     setAutoFilledVillageHint(false);
     setExistingFarmer(null);
-    setIsExistingFarmer(false);
+    setPreviousActivity(null);
+    setPreviousCustomValues(null);
     setIsLgUser(false);
     setFarmerName("");
     setTotalAcres("");
@@ -315,7 +349,6 @@ export function NewSurveyTab({
     setRetailerSubType("");
     setFirmName("");
     setPlace("");
-    setKh27SalesPlan("");
     setMeetingType("");
     setGroupHybrid("");
     setHostFarmerName("");
@@ -338,20 +371,21 @@ export function NewSurveyTab({
       setScanState("idle");
       setScanFromCache(false);
       setExistingFarmer(null);
-      setIsExistingFarmer(false);
+      setPreviousActivity(null);
+      setPreviousCustomValues(null);
       setIsLgUser(false);
       setExistingRetailer(null);
       setAutoFilledVillageHint(false);
     }
   }
 
-  function applyFoundFarmer(found: Farmer) {
+  function applyFoundFarmer(found: Farmer, latestAct: Activity | null = null) {
     const existingLg =
+      found.is_lg_user === true ||
       String(found.user_status ?? "").trim() === "User Farmer" ||
       Number(found.kh26_pkts ?? 0) > 0;
 
     setExistingFarmer(found);
-    setIsExistingFarmer(true);
     setIsLgUser(existingLg);
     setFarmerName(found.name ?? "");
     setTotalAcres(
@@ -361,6 +395,19 @@ export function NewSurveyTab({
     );
     setKh26Pkts(String(found.kh26_pkts ?? 0));
     setKh27PlannedPkts(String(found.kh27_planned_pkts ?? 0));
+
+    setPreviousActivity(latestAct);
+    if (latestAct) {
+      const prevMap = extractCustomResponseMap(latestAct.custom_responses_json);
+      setPreviousCustomValues(prevMap);
+      setCustomValues({ ...prevMap });
+      if (latestAct.hybrid_name && activityType === "Demo / Commercial Hybrid Visit") {
+        setHybridName(latestAct.hybrid_name);
+      }
+    } else {
+      setPreviousCustomValues(null);
+    }
+
     if (found.village_id) {
       const inAssigned = assignedVillages.some((v) => v.id === found.village_id);
       if (inAssigned) {
@@ -375,8 +422,9 @@ export function NewSurveyTab({
 
   function applyNewFarmerDefaults() {
     setExistingFarmer(null);
-    setIsExistingFarmer(false);
-    // New farmers ALWAYS default to Non-LG User
+    setPreviousActivity(null);
+    setPreviousCustomValues(null);
+    // New farmers ALWAYS default to LG Non-User
     setIsLgUser(false);
     setFarmerName("");
     setTotalAcres("");
@@ -390,7 +438,6 @@ export function NewSurveyTab({
     setExistingRetailer(found);
     setFirmName(found.firm_name ?? "");
     setPlace(found.place ?? "");
-    setKh27SalesPlan(found.kh27_sales_plan ? String(found.kh27_sales_plan) : "");
     if (found.village_id) {
       const inAssigned = assignedVillages.some((v) => v.id === found.village_id);
       if (inAssigned) {
@@ -430,13 +477,15 @@ export function NewSurveyTab({
         }
 
         try {
-          const found = await scanFarmerByMobile(
-            company.id,
-            validation.normalized
-          );
+          const [found, latestAct] = await Promise.all([
+            scanFarmerByMobile(company.id, validation.normalized),
+            fetchLatestFarmerActivity(company.id, validation.normalized).catch(
+              () => null
+            ),
+          ]);
           if (found) {
             upsertCachedFarmer(company.id, employee.id, found);
-            applyFoundFarmer(found);
+            applyFoundFarmer(found, latestAct);
           } else {
             applyNewFarmerDefaults();
           }
@@ -467,7 +516,6 @@ export function NewSurveyTab({
             setExistingRetailer(null);
             setFirmName("");
             setPlace("");
-            setKh27SalesPlan("");
             setAutoFilledVillageHint(false);
             setScanState("new");
           }
@@ -486,7 +534,6 @@ export function NewSurveyTab({
             setExistingRetailer(null);
             setFirmName("");
             setPlace("");
-            setKh27SalesPlan("");
             setAutoFilledVillageHint(false);
             setScanState("new");
           }
@@ -522,6 +569,108 @@ export function NewSurveyTab({
     value: string | number | boolean | string[]
   ) {
     setCustomValues((prev) => ({ ...prev, [fieldKey]: value }));
+  }
+
+  /**
+   * "Update Previous Record Only (Edit Mistake)":
+   * Updates the existing farmer master row AND the previous activities row's custom_responses_json
+   * in-place without inserting a duplicate activity row.
+   */
+  async function handleUpdatePreviousRecordOnly() {
+    if (mode !== "farmer" || !previousActivity || !existingFarmer) return;
+    setSubmitError(null);
+
+    if (!selectedVillageId) {
+      setSubmitError(t(lang, "villageRequired"));
+      return;
+    }
+    if (farmerName.trim().length < 2) {
+      setSubmitError(t(lang, "farmerNameErr"));
+      return;
+    }
+
+    for (const field of formFields) {
+      if (!field.is_required) continue;
+      const val = customValues[field.field_key];
+      const empty =
+        val === undefined ||
+        val === null ||
+        val === "" ||
+        (Array.isArray(val) && val.length === 0);
+      if (empty) {
+        setSubmitError(
+          `${t(lang, "requiredFieldErr")} ${getFieldLabel(field, lang)}`
+        );
+        return;
+      }
+    }
+
+    setSubmitPhase("updating_prev");
+    try {
+      const parsedAcres = totalAcres.trim() === "" ? null : Number(totalAcres);
+      const parsedKh26 = Math.max(0, Number(kh26Pkts) || 0);
+      const parsedKh27 = Math.max(0, Number(kh27PlannedPkts) || 0);
+      const finalIsUserFarmer = isLgUser || parsedKh26 > 0;
+      const finalUserStatus = finalIsUserFarmer ? "User Farmer" : "New Farmer";
+
+      const updatedFarmer = await upsertFarmerRecord({
+        existingId: existingFarmer.id,
+        existingUserStatus: existingFarmer.user_status,
+        isLgUser: finalIsUserFarmer,
+        companyId: company.id,
+        mobile,
+        name: farmerName,
+        villageId: selectedVillageId,
+        totalAcres:
+          parsedAcres !== null && !Number.isNaN(parsedAcres) ? parsedAcres : null,
+        kh26Pkts: parsedKh26,
+        kh27PlannedPkts: parsedKh27,
+      });
+
+      const mergedResponses: Record<string, Json | undefined> = {
+        ...extractCustomResponseMap(previousActivity.custom_responses_json),
+        ...customValues,
+        kh26_pkts: parsedKh26,
+        kh27_planned_pkts: parsedKh27,
+        user_status: finalUserStatus,
+        is_lg_user: finalIsUserFarmer,
+        ...(activeFarmerSegment ? { farmer_segment: activeFarmerSegment } : {}),
+      };
+
+      const dynamicHybrid =
+        typeof customValues.hybrid_name === "string"
+          ? customValues.hybrid_name
+          : null;
+      const finalHybridName =
+        activityType === "Demo / Commercial Hybrid Visit"
+          ? hybridName.trim() || dynamicHybrid
+          : dynamicHybrid;
+
+      await updatePreviousFarmerActivity(previousActivity.id, {
+        villageId: selectedVillageId,
+        hybridName: finalHybridName,
+        farmerId: updatedFarmer.id,
+        customResponsesJson: mergedResponses as Json,
+      });
+
+      upsertCachedFarmer(company.id, employee.id, updatedFarmer);
+      onSurveySubmitted();
+      onToast({
+        kind: "saved",
+        gpsVerified: Boolean(previousActivity.gps_verified),
+        distanceKm: null,
+        gpsReason: "",
+      });
+      resetSubjectFields();
+    } catch (err) {
+      setSubmitError(
+        `${t(lang, "submitError")} ${
+          err instanceof Error ? err.message : "Unexpected error"
+        }`
+      );
+    } finally {
+      setSubmitPhase("idle");
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -669,7 +818,6 @@ export function NewSurveyTab({
         firmName,
         place,
         villageId: selectedVillageId,
-        kh27SalesPlan: kh27SalesPlan || null,
       };
       subjectMobile = mobile;
       subType = retailerSubType;
@@ -677,9 +825,6 @@ export function NewSurveyTab({
       responsesPayload.retailer_survey_type = retailerSubType;
       if (activeRetailerSegment) {
         responsesPayload.farmer_segment = activeRetailerSegment;
-      }
-      if (kh27SalesPlan) {
-        responsesPayload.kh27_sales_plan = kh27SalesPlan;
       }
     } else {
       // Standalone PRESA ('PRESA RB 26') or POSA ('POSA KH 26')
@@ -746,7 +891,7 @@ export function NewSurveyTab({
           firm_name: retailerPayload.firmName.trim(),
           place: retailerPayload.place.trim() || null,
           village_id: retailerPayload.villageId,
-          kh27_sales_plan: retailerPayload.kh27SalesPlan,
+          kh27_sales_plan: existingRetailer?.kh27_sales_plan ?? null,
           survey_count: prevCount + 1,
           last_visited_at: nowIso,
         });
@@ -972,6 +1117,87 @@ export function NewSurveyTab({
                 {t(lang, "cachedScanBadge")}
               </span>
             )}
+
+            {/* Previous Activity Record Summary Card (cross-check older farmer data) */}
+            {mode === "farmer" &&
+              existingFarmer &&
+              previousActivity &&
+              (() => {
+                const prevEntries = Object.entries(previousCustomValues ?? {});
+                const labelByKey = new Map<string, string>();
+                for (const f of rawFormFields) {
+                  labelByKey.set(f.field_key, getFieldLabel(f, lang));
+                }
+                const lastDate =
+                  previousActivity.activity_date ||
+                  existingFarmer.last_visited_at;
+                return (
+                  <div className="mt-2 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-indigo-950">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-extrabold text-indigo-900">
+                        <History className="h-3.5 w-3.5 text-indigo-700" />
+                        {t(lang, "prevRecordHeading")}
+                      </span>
+                      {lastDate && (
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-800 ring-1 ring-indigo-200">
+                          {t(lang, "prevLastVisitedPrefix")}: {formatDate(lastDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-lg bg-white px-2 py-1.5 ring-1 ring-indigo-100">
+                        <p className="truncate text-[9px] font-semibold text-slate-500">
+                          {t(lang, "totalAcres")}
+                        </p>
+                        <p className="font-extrabold text-slate-900">
+                          {existingFarmer.total_acres ?? 0} ac
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white px-2 py-1.5 ring-1 ring-indigo-100">
+                        <p className="truncate text-[9px] font-semibold text-slate-500">
+                          {t(lang, "kh26Pkts")}
+                        </p>
+                        <p className="font-extrabold text-slate-900">
+                          {existingFarmer.kh26_pkts ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white px-2 py-1.5 ring-1 ring-indigo-100">
+                        <p className="truncate text-[9px] font-semibold text-slate-500">
+                          {t(lang, "kh27PlannedPkts")}
+                        </p>
+                        <p className="font-extrabold text-emerald-800">
+                          {existingFarmer.kh27_planned_pkts ?? 0}
+                        </p>
+                      </div>
+                    </div>
+
+                    {prevEntries.length > 0 && (
+                      <ul className="space-y-1 border-t border-indigo-200/70 pt-2 text-[11px]">
+                        {prevEntries.slice(0, 8).map(([key, val]) => (
+                          <li
+                            key={key}
+                            className="flex items-start justify-between gap-2"
+                          >
+                            <span className="truncate text-indigo-800">
+                              {labelByKey.get(key) ?? key.replace(/_/g, " ")}
+                            </span>
+                            <strong className="shrink-0 text-right text-slate-900">
+                              {typeof val === "boolean"
+                                ? val
+                                  ? t(lang, "yes")
+                                  : t(lang, "no")
+                                : Array.isArray(val)
+                                  ? val.join(", ")
+                                  : String(val)}
+                            </strong>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })()}
           </div>
         )}
       </section>
@@ -1196,7 +1422,7 @@ export function NewSurveyTab({
         </section>
       ) : mode === "retailer" && scanState !== "idle" ? (
         <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
-          {/* Required 4 Retailer Survey Sub-Types with Tap Pill Glide */}
+          {/* Required 2 Retailer Activity Types (POG | Sales Plan) with Tap Pill Glide */}
           <div>
             <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-emerald-800">
               {t(lang, "retailerSurveyTypeLabel")} *
@@ -1207,14 +1433,12 @@ export function NewSurveyTab({
                   (st) => st.value === retailerSubType
                 );
                 if (idx < 0) return null;
-                const col = idx % 2;
-                const row = Math.floor(idx / 2);
                 return (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1 top-1 h-[calc(50%-4px)] w-[calc(50%-4px)] rounded-lg bg-emerald-700 shadow-xs transition-transform duration-[250ms] ease-out will-change-transform"
+                    className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-lg bg-emerald-700 shadow-xs transition-transform duration-[250ms] ease-out will-change-transform"
                     style={{
-                      transform: `translate3d(${col * 100}%, ${row * 100}%, 0)`,
+                      transform: `translate3d(${idx * 100}%, 0, 0)`,
                     }}
                   />
                 );
@@ -1276,31 +1500,6 @@ export function NewSurveyTab({
               className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             />
           </div>
-
-          <div>
-            <span className="mb-1.5 block text-xs font-bold text-emerald-800">
-              {t(lang, "kh27SalesPlan")}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {RETAILER_KH27_PLAN_OPTIONS.map((plan) => {
-                const selected = kh27SalesPlan === plan;
-                return (
-                  <button
-                    key={plan}
-                    type="button"
-                    onClick={() => setKh27SalesPlan(plan)}
-                    className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                      selected
-                        ? "border-emerald-700 bg-emerald-700 text-white shadow-xs"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400"
-                    }`}
-                  >
-                    {plan}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </section>
       ) : null}
 
@@ -1312,6 +1511,7 @@ export function NewSurveyTab({
           fields={formFields}
           loading={fieldsLoading}
           values={customValues}
+          previousValues={mode === "farmer" ? previousCustomValues : null}
           lang={lang}
           segmentBadge={segmentBadge}
           onChange={handleCustomFieldChange}
@@ -1336,7 +1536,7 @@ export function NewSurveyTab({
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-3 text-base font-bold text-white shadow-lg shadow-emerald-900/20 transition hover:from-emerald-900 hover:to-emerald-700 active:scale-[0.99] disabled:opacity-65"
+          className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-900/20 transition hover:from-emerald-900 hover:to-emerald-700 active:scale-[0.99] disabled:opacity-65"
         >
           {submitPhase === "gps" ? (
             <>
@@ -1351,10 +1551,35 @@ export function NewSurveyTab({
           ) : (
             <>
               <Send className="h-4 w-4" />
-              <span>{t(lang, "submitBtn")}</span>
+              <span>
+                {mode === "farmer" && previousActivity
+                  ? t(lang, "submitNewVisitAndUpdate")
+                  : t(lang, "submitBtn")}
+              </span>
             </>
           )}
         </button>
+
+        {mode === "farmer" && previousActivity && (
+          <button
+            type="button"
+            disabled={submitting || !isOnline}
+            onClick={() => void handleUpdatePreviousRecordOnly()}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-indigo-300 bg-indigo-50 px-4 py-2.5 text-xs font-extrabold text-indigo-900 transition hover:bg-indigo-100 active:scale-[0.99] disabled:opacity-55"
+          >
+            {submitPhase === "updating_prev" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>{t(lang, "updatingPreviousRecord")}</span>
+              </>
+            ) : (
+              <>
+                <PencilLine className="h-4 w-4" />
+                <span>{t(lang, "updatePreviousRecordOnly")}</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
     </form>
   );

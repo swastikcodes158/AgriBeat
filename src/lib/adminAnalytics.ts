@@ -245,6 +245,8 @@ export function isDateInRange(
 
 export interface ExecutiveKpis {
   totalSurveys: number;
+  appActivitiesCount: number;
+  historicalVisitsCount: number;
   farmerVisits: number;
   retailerVisits: number;
   demoVisits: number;
@@ -254,6 +256,8 @@ export interface ExecutiveKpis {
   totalAcres: number;
   lgUserAcres: number;
   lgAcreSharePct: number;
+  lgUsersCount: number;
+  lgNonUsersCount: number;
 
   kh26Pkts: number;
   kh27PlannedPkts: number;
@@ -264,6 +268,7 @@ export interface ExecutiveKpis {
 
   retailersCoveredCount: number;
   highVolumeDealersCount: number;
+  totalRetailerPotentialKg: number;
 
   gpsVerifiedCount: number;
   gpsVerifiedPct: number;
@@ -411,32 +416,54 @@ export function computeAdminAnalytics(params: {
     return (v?.district ?? "").trim().toLowerCase() === districtFilterLower;
   };
 
-  // Strictly restrict villages to employees in the downline subtree
-  const scopedVillageIdsAll = new Set<string>();
+  const normStr = (v: string | null | undefined) =>
+    String(v ?? "").trim().toLowerCase();
+  const normMob = (v: string | null | undefined) => {
+    const d = String(v ?? "").replace(/\D/g, "");
+    return d.length >= 10 ? d.slice(-10) : d;
+  };
+
+  const villageByName = new Map<string, VillageBeat>();
+
   for (const v of villages) {
-    if (v.assigned_emp_id && scopedEmpIds.has(v.assigned_emp_id)) {
-      scopedVillageIdsAll.add(v.id);
+    const vNameKey = normStr(v.village_name);
+    if (vNameKey && !villageByName.has(vNameKey)) {
+      villageByName.set(vNameKey, v);
     }
   }
+
+  const resolveFarmerVillage = (f: Farmer): VillageBeat | undefined => {
+    if (f.village_id && villageById.has(f.village_id)) {
+      return villageById.get(f.village_id);
+    }
+    if (f.village_name) {
+      return villageByName.get(normStr(f.village_name));
+    }
+    return undefined;
+  };
+
+  const resolveRetailerVillage = (r: Retailer): VillageBeat | undefined => {
+    if (r.village_id && villageById.has(r.village_id)) {
+      return villageById.get(r.village_id);
+    }
+    if (r.place) {
+      return villageByName.get(normStr(r.place));
+    }
+    return undefined;
+  };
+
+  const resolveFarmerDistrict = (f: Farmer): string =>
+    resolveFarmerVillage(f)?.district || f.district?.trim() || "Unspecified";
+
+  const resolveRetailerDistrict = (r: Retailer): string =>
+    resolveRetailerVillage(r)?.district || r.district?.trim() || "Unspecified";
 
   const filteredVillages = villages.filter((v) => {
-    if (!v.assigned_emp_id || !scopedEmpIds.has(v.assigned_emp_id)) {
-      return false;
-    }
     const inDistrict =
-      !districtFilterLower ||
-      (v.district ?? "").trim().toLowerCase() === districtFilterLower;
-    return inDistrict;
+      !districtFilterLower || normStr(v.district) === districtFilterLower;
+    if (!inDistrict) return false;
+    return true;
   });
-
-  // Collect all farmer/retailer IDs ever touched by downline employees (for strict non-date scoping)
-  const downlineFarmerIdsAll = new Set<string>();
-  const downlineRetailerIdsAll = new Set<string>();
-  for (const act of activities) {
-    if (!scopedEmpIds.has(act.emp_id)) continue;
-    if (act.farmer_id) downlineFarmerIdsAll.add(act.farmer_id);
-    if (act.retailer_id) downlineRetailerIdsAll.add(act.retailer_id);
-  }
 
   // Filtered activities by downline, district, and date range
   const bounds = resolveDateBounds(dateFilter);
@@ -447,7 +474,6 @@ export function computeAdminAnalytics(params: {
     return true;
   });
 
-  // Farmer / Retailer scope strictly matching downline subtree + district + active date filter
   const farmerIdsFromActivities = new Set<string>();
   const retailerIdsFromActivities = new Set<string>();
   for (const act of filteredActivities) {
@@ -457,50 +483,66 @@ export function computeAdminAnalytics(params: {
 
   const useDateSubset = bounds.from !== "" || bounds.to !== "";
   const filteredFarmers = farmers.filter((f) => {
-    const inDownline =
-      (f.village_id ? scopedVillageIdsAll.has(f.village_id) : false) ||
-      downlineFarmerIdsAll.has(f.id);
-    if (!inDownline) return false;
-    if (!matchesDistrict(f.village_id)) return false;
+    const dist = resolveFarmerDistrict(f);
+    if (districtFilterLower && normStr(dist) !== districtFilterLower) {
+      return false;
+    }
     if (useDateSubset) return farmerIdsFromActivities.has(f.id);
+    // API already scopes to downline (or all for ZONAL_HEAD); keep matched unmapped master records visible
     return true;
   });
 
   const filteredRetailers = retailers.filter((r) => {
-    const inDownline =
-      (r.village_id ? scopedVillageIdsAll.has(r.village_id) : false) ||
-      downlineRetailerIdsAll.has(r.id);
-    if (!inDownline) return false;
-    if (!matchesDistrict(r.village_id)) return false;
+    const dist = resolveRetailerDistrict(r);
+    if (districtFilterLower && normStr(dist) !== districtFilterLower) {
+      return false;
+    }
     if (useDateSubset) return retailerIdsFromActivities.has(r.id);
     return true;
   });
 
-  // KPI 1: Survey counts by activity type
-  let farmerVisits = 0;
-  let retailerVisits = 0;
+  // KPI 1: App activity counts + zero-double-counting historical survey_count from master tables
+  let appFarmerVisits = 0;
+  let appRetailerVisits = 0;
   let demoVisits = 0;
   let groupMeetings = 0;
   let hqVisits = 0;
   let gpsVerifiedCount = 0;
   const visitedVillageIds = new Set<string>();
+  const appFarmerByMobile = new Map<string, number>();
+  const appRetailerByMobile = new Map<string, number>();
 
   for (const act of filteredActivities) {
     const t = act.activity_type.toLowerCase();
-    if (t.includes("retailer")) retailerVisits++;
-    else if (t.includes("demo")) demoVisits++;
-    else if (t.includes("group") || t.includes("presa") || t.includes("posa")) {
+    const mob = normMob(act.subject_mobile);
+    if (t.includes("retailer")) {
+      appRetailerVisits++;
+      if (mob) appRetailerByMobile.set(mob, (appRetailerByMobile.get(mob) ?? 0) + 1);
+    } else if (t.includes("demo")) {
+      demoVisits++;
+    } else if (t.includes("group") || t.includes("presa") || t.includes("posa")) {
       groupMeetings++;
-    } else if (t.includes("head quarter") || t.includes("hq")) hqVisits++;
-    else farmerVisits++;
+    } else if (t.includes("head quarter") || t.includes("hq")) {
+      hqVisits++;
+    } else {
+      appFarmerVisits++;
+      if (mob) appFarmerByMobile.set(mob, (appFarmerByMobile.get(mob) ?? 0) + 1);
+    }
 
     if (act.gps_verified) gpsVerifiedCount++;
     if (act.village_id) visitedVillageIds.add(act.village_id);
   }
 
-  // KPI 2, 3, 4: Farmer acreage, KH26/KH27 packets, conversions
+  // Historical pre-app visits (only when viewing all-time data, subtracting app counts per mobile)
+  let historicalFarmerVisits = 0;
+  let historicalRetailerVisits = 0;
+  const districtHistVisits = new Map<string, number>();
+
+  // KPI 2, 3, 4: Farmer acreage, LG User / Non-User split, KH26/KH27 packets, conversions
   let totalAcres = 0;
   let lgUserAcres = 0;
+  let lgUsersCount = 0;
+  let lgNonUsersCount = 0;
   let kh26Pkts = 0;
   let kh27PlannedPkts = 0;
   let zeroToBuyerConverts = 0;
@@ -514,12 +556,35 @@ export function computeAdminAnalytics(params: {
     kh27PlannedPkts += p27;
 
     const isLgUser =
+      f.is_lg_user === true ||
       String(f.user_status ?? "").toLowerCase().includes("user farmer") ||
-      p26 > 0 ||
-      p27 > 0;
-    if (isLgUser) lgUserAcres += acres;
+      p26 > 0;
+    if (isLgUser) {
+      lgUsersCount++;
+      lgUserAcres += acres;
+    } else {
+      lgNonUsersCount++;
+    }
     if (p26 === 0 && p27 > 0) zeroToBuyerConverts++;
+
+    const rawCount = Math.max(0, Number(f.survey_count ?? 0));
+    if (rawCount > 0) {
+      const matchedVillage = resolveFarmerVillage(f);
+      if (matchedVillage) visitedVillageIds.add(matchedVillage.id);
+      if (!useDateSubset) {
+        const mob = normMob(f.mobile);
+        const appCnt = mob ? (appFarmerByMobile.get(mob) ?? 0) : 0;
+        const hist = Math.max(0, rawCount - appCnt);
+        if (hist > 0) {
+          historicalFarmerVisits += hist;
+          const dKey = resolveFarmerDistrict(f);
+          districtHistVisits.set(dKey, (districtHistVisits.get(dKey) ?? 0) + hist);
+        }
+      }
+    }
   }
+
+  const farmerVisits = appFarmerVisits + historicalFarmerVisits;
 
   const lgAcreSharePct =
     totalAcres > 0 ? Math.round((lgUserAcres / totalAcres) * 100) : 0;
@@ -530,13 +595,32 @@ export function computeAdminAnalytics(params: {
         ? 100
         : null;
 
-  // KPI 5: Retailers & high-volume 30 Bag+ dealers
+  // KPI 5: Retailers, high-volume 30 Bag+ dealers & counter_potential_kg
   let highVolumeDealersCount = 0;
+  let totalRetailerPotentialKg = 0;
   const planCounts = new Map<string, number>();
   for (const tier of RETAILER_PLAN_TIERS) {
     planCounts.set(tier, 0);
   }
   for (const r of filteredRetailers) {
+    totalRetailerPotentialKg += Math.max(0, Number(r.counter_potential_kg ?? 0));
+
+    const rawCount = Math.max(0, Number(r.survey_count ?? 0));
+    if (rawCount > 0) {
+      const matchedVillage = resolveRetailerVillage(r);
+      if (matchedVillage) visitedVillageIds.add(matchedVillage.id);
+      if (!useDateSubset) {
+        const mob = normMob(r.mobile);
+        const appCnt = mob ? (appRetailerByMobile.get(mob) ?? 0) : 0;
+        const hist = Math.max(0, rawCount - appCnt);
+        if (hist > 0) {
+          historicalRetailerVisits += hist;
+          const dKey = resolveRetailerDistrict(r);
+          districtHistVisits.set(dKey, (districtHistVisits.get(dKey) ?? 0) + hist);
+        }
+      }
+    }
+
     const rawPlan = String(r.kh27_sales_plan ?? "").trim();
     if (!rawPlan) continue;
     if (HIGH_VOLUME_DEALER_PLANS.has(rawPlan.toLowerCase())) {
@@ -549,10 +633,16 @@ export function computeAdminAnalytics(params: {
     planCounts.set(matchedTier, (planCounts.get(matchedTier) ?? 0) + 1);
   }
 
-  // KPI 6: GPS Trust & Beat Coverage
-  const totalSurveys = filteredActivities.length;
+  const retailerVisits = appRetailerVisits + historicalRetailerVisits;
+  const appActivitiesCount = filteredActivities.length;
+  const historicalVisitsCount = historicalFarmerVisits + historicalRetailerVisits;
+
+  // KPI 6: GPS Trust (measured strictly on app activities with GPS) & Combined Village Coverage
+  const totalSurveys = appActivitiesCount + historicalVisitsCount;
   const gpsVerifiedPct =
-    totalSurveys > 0 ? Math.round((gpsVerifiedCount / totalSurveys) * 100) : 0;
+    appActivitiesCount > 0
+      ? Math.round((gpsVerifiedCount / appActivitiesCount) * 100)
+      : 0;
   const totalBeatVillages = filteredVillages.length;
   const visitedInBeat = filteredVillages.filter((v) =>
     visitedVillageIds.has(v.id)
@@ -616,14 +706,20 @@ export function computeAdminAnalytics(params: {
     if (act.village_id) entry.visitedSet.add(act.village_id);
   }
   for (const f of filteredFarmers) {
-    const dist = f.village_id
-      ? (villageById.get(f.village_id)?.district ?? "Unspecified")
-      : "Unspecified";
+    const dist = resolveFarmerDistrict(f);
     const entry = ensureDistrict(dist);
     entry.farmersSet.add(f.id);
     entry.totalAcres += Math.max(0, Number(f.total_acres ?? 0));
     entry.kh26Pkts += Math.max(0, Number(f.kh26_pkts ?? 0));
     entry.kh27PlannedPkts += Math.max(0, Number(f.kh27_planned_pkts ?? 0));
+    const mv = resolveFarmerVillage(f);
+    if (mv && Number(f.survey_count ?? 0) > 0) {
+      entry.visitedSet.add(mv.id);
+    }
+  }
+  for (const [dKey, histCount] of districtHistVisits.entries()) {
+    const entry = ensureDistrict(dKey);
+    entry.surveys += histCount;
   }
 
   const districtRows: DistrictPerformanceRow[] = Array.from(distMap.entries())
@@ -734,6 +830,8 @@ export function computeAdminAnalytics(params: {
   return {
     kpis: {
       totalSurveys,
+      appActivitiesCount,
+      historicalVisitsCount,
       farmerVisits,
       retailerVisits,
       demoVisits,
@@ -742,6 +840,8 @@ export function computeAdminAnalytics(params: {
       totalAcres: Number(totalAcres.toFixed(1)),
       lgUserAcres: Number(lgUserAcres.toFixed(1)),
       lgAcreSharePct,
+      lgUsersCount,
+      lgNonUsersCount,
       kh26Pkts,
       kh27PlannedPkts,
       yoyGrowthPct,
@@ -749,6 +849,7 @@ export function computeAdminAnalytics(params: {
       zeroToBuyerConverts,
       retailersCoveredCount: filteredRetailers.length,
       highVolumeDealersCount,
+      totalRetailerPotentialKg,
       gpsVerifiedCount,
       gpsVerifiedPct,
       totalBeatVillages,

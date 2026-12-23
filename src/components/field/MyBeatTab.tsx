@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, MapPin, MapPinOff, MapPinPlus, Search, Users } from "lucide-react";
-import { fetchFarmerCountsByVillage } from "@/lib/fieldApi";
+import { BarChart3, MapPin, MapPinOff, MapPinPlus, Search, Store, Users } from "lucide-react";
+import { fetchVillageEntityCounts, getVillageTehsil } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
 import { loadCachedDirectory } from "@/lib/offlineCache";
 import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
@@ -29,6 +29,7 @@ export function MyBeatTab({
   onOpenAddVillage,
 }: MyBeatTabProps) {
   const [farmerCounts, setFarmerCounts] = useState<Record<string, number>>({});
+  const [retailerCounts, setRetailerCounts] = useState<Record<string, number>>({});
   const [countsLoading, setCountsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedVillage, setSelectedVillage] = useState<VillageBeat | null>(
@@ -37,39 +38,63 @@ export function MyBeatTab({
 
   useEffect(() => {
     let active = true;
-    const ids = assignedVillages.map((v) => v.id);
-    if (ids.length === 0) return;
+    if (assignedVillages.length === 0) return;
 
     const timer = window.setTimeout(() => {
       if (!active) return;
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const computeOfflineCounts = () => {
         const dir = loadCachedDirectory(companyId, empId);
-        const map: Record<string, number> = {};
-        for (const f of dir?.farmers ?? []) {
-          if (f.village_id && ids.includes(f.village_id)) {
-            map[f.village_id] = (map[f.village_id] ?? 0) + 1;
-          }
+        const fMap: Record<string, number> = {};
+        const rMap: Record<string, number> = {};
+        const byName = new Map<string, string>();
+        for (const v of assignedVillages) {
+          byName.set(String(v.village_name ?? "").trim().toLowerCase(), v.id);
         }
-        setFarmerCounts(map);
+        const ids = new Set(assignedVillages.map((v) => v.id));
+        for (const f of dir?.farmers ?? []) {
+          const vid =
+            f.village_id && ids.has(f.village_id)
+              ? f.village_id
+              : f.village_name
+                ? byName.get(String(f.village_name).trim().toLowerCase())
+                : undefined;
+          if (vid) fMap[vid] = (fMap[vid] ?? 0) + 1;
+        }
+        for (const r of dir?.retailers ?? []) {
+          const vid =
+            r.village_id && ids.has(r.village_id)
+              ? r.village_id
+              : r.place
+                ? byName.get(String(r.place).trim().toLowerCase())
+                : undefined;
+          if (vid) rMap[vid] = (rMap[vid] ?? 0) + 1;
+        }
+        return { fMap, rMap };
+      };
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const { fMap, rMap } = computeOfflineCounts();
+        setFarmerCounts(fMap);
+        setRetailerCounts(rMap);
         setCountsLoading(false);
         return;
       }
 
       setCountsLoading(true);
-      fetchFarmerCountsByVillage(companyId, ids)
-        .then((map) => {
-          if (active) setFarmerCounts(map);
+      fetchVillageEntityCounts(companyId, assignedVillages, empId)
+        .then(({ farmerCounts: fMap, retailerCounts: rMap }) => {
+          if (active) {
+            setFarmerCounts(fMap);
+            setRetailerCounts(rMap);
+          }
         })
         .catch(() => {
-          const dir = loadCachedDirectory(companyId, empId);
-          const map: Record<string, number> = {};
-          for (const f of dir?.farmers ?? []) {
-            if (f.village_id && ids.includes(f.village_id)) {
-              map[f.village_id] = (map[f.village_id] ?? 0) + 1;
-            }
+          const { fMap, rMap } = computeOfflineCounts();
+          if (active) {
+            setFarmerCounts(fMap);
+            setRetailerCounts(rMap);
           }
-          if (active) setFarmerCounts(map);
         })
         .finally(() => {
           if (active) setCountsLoading(false);
@@ -90,7 +115,7 @@ export function MyBeatTab({
       (v) =>
         (v.village_name ?? "").toLowerCase().includes(q) ||
         (v.district ?? "").toLowerCase().includes(q) ||
-        (v.taluka ?? "").toLowerCase().includes(q)
+        getVillageTehsil(v).toLowerCase().includes(q)
     );
   }, [assignedVillages, searchQuery]);
 
@@ -170,6 +195,17 @@ export function MyBeatTab({
           <ul className="divide-y divide-slate-100">
             {sortedAndFiltered.map((village) => {
               const count = farmerCounts[village.id] ?? 0;
+              const tehsil = getVillageTehsil(village);
+              const rabiKg =
+                village.rabi_corn_potential_kg !== null &&
+                village.rabi_corn_potential_kg !== undefined
+                  ? Number(village.rabi_corn_potential_kg)
+                  : null;
+              const kharifKg =
+                village.kharif_corn_potential_kg !== null &&
+                village.kharif_corn_potential_kg !== undefined
+                  ? Number(village.kharif_corn_potential_kg)
+                  : null;
               const hasCoords =
                 typeof village.lat === "number" &&
                 typeof village.lng === "number" &&
@@ -186,13 +222,31 @@ export function MyBeatTab({
                     </p>
                     <p className="truncate text-[11px] text-slate-500">
                       {village.district}
-                      {village.taluka ? ` • ${village.taluka}` : ""}
+                      {tehsil ? ` • ${tehsil}` : ""}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
                         <Users className="h-3 w-3" />
                         {countsLoading ? "…" : count} {t(lang, "farmersCount")}
                       </span>
+                      {(retailerCounts[village.id] ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                          <Store className="h-3 w-3" />
+                          {retailerCounts[village.id]} {t(lang, "retailersCount")}
+                        </span>
+                      )}
+                      {rabiKg !== null && (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
+                          {t(lang, "rabiPotentialShort")}:{" "}
+                          {rabiKg.toLocaleString("en-IN")} kg
+                        </span>
+                      )}
+                      {kharifKg !== null && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
+                          {t(lang, "kharifPotentialShort")}:{" "}
+                          {kharifKg.toLocaleString("en-IN")} kg
+                        </span>
+                      )}
                       <span
                         className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           hasCoords

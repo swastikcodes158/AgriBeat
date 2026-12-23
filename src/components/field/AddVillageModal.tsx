@@ -40,7 +40,10 @@ export function AddVillageModal({
     districtOptions[0] ?? CUSTOM_DISTRICT_SENTINEL
   );
   const [customDistrict, setCustomDistrict] = useState("");
+  const [tehsil, setTehsil] = useState("");
   const [villageName, setVillageName] = useState("");
+  const [rabiPotential, setRabiPotential] = useState("");
+  const [kharifPotential, setKharifPotential] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +55,10 @@ export function AddVillageModal({
       selectedDistrict === CUSTOM_DISTRICT_SENTINEL
         ? customDistrict.trim()
         : selectedDistrict.trim();
+    const finalTehsil = tehsil.trim();
     const finalVillage = villageName.trim();
+    const parsedRabi = Number(rabiPotential);
+    const parsedKharif = Number(kharifPotential);
 
     if (finalDistrict.length < 2) {
       setError(
@@ -62,11 +68,39 @@ export function AddVillageModal({
       );
       return;
     }
+    if (finalTehsil.length < 2) {
+      setError(
+        lang === "hi"
+          ? "कृपया तहसील का सही नाम लिखें।"
+          : "Please enter a valid tehsil name."
+      );
+      return;
+    }
     if (finalVillage.length < 2) {
       setError(
         lang === "hi"
           ? "कृपया गाँव का सही नाम लिखें।"
           : "Please enter a valid village name."
+      );
+      return;
+    }
+    if (rabiPotential.trim() === "" || Number.isNaN(parsedRabi) || parsedRabi < 0) {
+      setError(
+        lang === "hi"
+          ? "कृपया रबी मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+          : "Please enter a valid Rabi Corn Potential (in KG, 0 or more)."
+      );
+      return;
+    }
+    if (
+      kharifPotential.trim() === "" ||
+      Number.isNaN(parsedKharif) ||
+      parsedKharif < 0
+    ) {
+      setError(
+        lang === "hi"
+          ? "कृपया खरीफ मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+          : "Please enter a valid Kharif Corn Potential (in KG, 0 or more)."
       );
       return;
     }
@@ -79,7 +113,10 @@ export function AddVillageModal({
         companyId,
         empId,
         district: finalDistrict,
+        tehsil: finalTehsil,
         villageName: finalVillage,
+        rabiCornPotentialKg: parsedRabi,
+        kharifCornPotentialKg: parsedKharif,
         lat: gps.lat,
         lng: gps.lng,
       });
@@ -124,7 +161,7 @@ export function AddVillageModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-4">
+        <form onSubmit={handleSubmit} className="max-h-[80vh] space-y-3.5 overflow-y-auto p-4">
           <div>
             <label
               htmlFor="add-village-district"
@@ -174,6 +211,29 @@ export function AddVillageModal({
             </div>
           )}
 
+          {/* 2. Tehsil / तहसील */}
+          <div>
+            <label
+              htmlFor="add-village-tehsil"
+              className="mb-1 block text-xs font-bold text-slate-700"
+            >
+              {t(lang, "tehsilLabel")} *
+            </label>
+            <input
+              id="add-village-tehsil"
+              type="text"
+              value={tehsil}
+              onChange={(e) => {
+                setTehsil(e.target.value);
+                setError(null);
+              }}
+              placeholder={t(lang, "tehsilPlaceholder")}
+              required
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          {/* 3. Village Name / गाँव का नाम */}
           <div>
             <label
               htmlFor="add-village-name"
@@ -192,6 +252,56 @@ export function AddVillageModal({
               placeholder={t(lang, "villageNamePlaceholder")}
               required
               className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          {/* 4. Rabi Corn Potential (in KG) */}
+          <div>
+            <label
+              htmlFor="add-village-rabi-potential"
+              className="mb-1 block text-xs font-bold text-slate-700"
+            >
+              {t(lang, "rabiPotentialLabel")} *
+            </label>
+            <input
+              id="add-village-rabi-potential"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              value={rabiPotential}
+              onChange={(e) => {
+                setRabiPotential(e.target.value);
+                setError(null);
+              }}
+              placeholder="e.g. 1200"
+              required
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          {/* 5. Kharif Corn Potential (in KG) */}
+          <div>
+            <label
+              htmlFor="add-village-kharif-potential"
+              className="mb-1 block text-xs font-bold text-slate-700"
+            >
+              {t(lang, "kharifPotentialLabel")} *
+            </label>
+            <input
+              id="add-village-kharif-potential"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              value={kharifPotential}
+              onChange={(e) => {
+                setKharifPotential(e.target.value);
+                setError(null);
+              }}
+              placeholder="e.g. 2500"
+              required
+              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             />
           </div>
 

@@ -124,10 +124,16 @@ export async function fetchAllFormFieldsForAdmin(companyId: string): Promise<{
   );
 }
 
-export interface CreateFormFieldInput {
-  company_id: string;
+export interface FormFieldTarget {
   activity_type: string;
   farmer_segment: string;
+}
+
+export interface CreateFormFieldInput {
+  company_id: string;
+  activity_type?: string;
+  farmer_segment?: string;
+  targets?: FormFieldTarget[];
   field_key: string;
   label_en: string;
   label_hi?: string | null;
@@ -140,7 +146,7 @@ export interface CreateFormFieldInput {
 export async function createFormField(
   input: CreateFormFieldInput
 ): Promise<FormField> {
-  const res = await apiRequest<{ field: FormField }>(
+  const res = await apiRequest<{ field: FormField; fields?: FormField[] }>(
     "/api/admin/form-fields",
     {
       method: "POST",
@@ -148,6 +154,20 @@ export async function createFormField(
     }
   );
   return res.field;
+}
+
+export async function createFormFieldsBatch(
+  input: CreateFormFieldInput
+): Promise<FormField[]> {
+  const res = await apiRequest<{ field: FormField | null; fields?: FormField[] }>(
+    "/api/admin/form-fields",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+  if (Array.isArray(res.fields)) return res.fields;
+  return res.field ? [res.field] : [];
 }
 
 export interface UpdateFormFieldInput {

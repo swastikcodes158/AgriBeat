@@ -152,47 +152,31 @@ function AdminDashboardContent({
 
   const scopedEmployees = useMemo(() => {
     const all = dataset?.employees ?? [];
+    if (isZonalHead) return all;
     return all.filter((e) => downlineEmpIds.has(e.id));
-  }, [dataset?.employees, downlineEmpIds]);
+  }, [dataset?.employees, downlineEmpIds, isZonalHead]);
 
   const scopedVillages = useMemo(() => {
-    return (dataset?.villages ?? []).filter(
+    const all = dataset?.villages ?? [];
+    if (isZonalHead) return all;
+    return all.filter(
       (v) => v.assigned_emp_id && downlineEmpIds.has(v.assigned_emp_id)
     );
-  }, [dataset?.villages, downlineEmpIds]);
-
-  const scopedVillageIds = useMemo(
-    () => new Set(scopedVillages.map((v) => v.id)),
-    [scopedVillages]
-  );
+  }, [dataset?.villages, downlineEmpIds, isZonalHead]);
 
   const scopedActivities = useMemo(() => {
-    return (dataset?.activities ?? []).filter((act) =>
-      downlineEmpIds.has(act.emp_id)
-    );
-  }, [dataset?.activities, downlineEmpIds]);
+    const all = dataset?.activities ?? [];
+    if (isZonalHead) return all;
+    return all.filter((act) => downlineEmpIds.has(act.emp_id));
+  }, [dataset?.activities, downlineEmpIds, isZonalHead]);
 
-  const scopedFarmers = useMemo(() => {
-    const touchedIds = new Set(
-      scopedActivities.map((a) => a.farmer_id).filter(Boolean) as string[]
-    );
-    return (dataset?.farmers ?? []).filter(
-      (f) =>
-        (f.village_id ? scopedVillageIds.has(f.village_id) : false) ||
-        touchedIds.has(f.id)
-    );
-  }, [dataset?.farmers, scopedActivities, scopedVillageIds]);
-
-  const scopedRetailers = useMemo(() => {
-    const touchedIds = new Set(
-      scopedActivities.map((a) => a.retailer_id).filter(Boolean) as string[]
-    );
-    return (dataset?.retailers ?? []).filter(
-      (r) =>
-        (r.village_id ? scopedVillageIds.has(r.village_id) : false) ||
-        touchedIds.has(r.id)
-    );
-  }, [dataset?.retailers, scopedActivities, scopedVillageIds]);
+  // API already scopes to downline (or ALL company master records for ZONAL_HEAD)
+  // so unmapped preloaded farmers & retailers are never hidden.
+  const scopedFarmers = useMemo(() => dataset?.farmers ?? [], [dataset?.farmers]);
+  const scopedRetailers = useMemo(
+    () => dataset?.retailers ?? [],
+    [dataset?.retailers]
+  );
 
   // District options derived strictly from scoped downline villages
   const districtOptions = useMemo(() => {
@@ -562,7 +546,7 @@ function AdminDashboardContent({
           regionName={employee.region_name}
           selectedDistrict={selectedDistrict}
           dateFilter={dateFilter}
-          scopedEmployeeIds={downlineEmpIds}
+          scopedEmployeeIds={isZonalHead ? null : downlineEmpIds}
           onClose={() => setShowExcelModal(false)}
         />
       )}

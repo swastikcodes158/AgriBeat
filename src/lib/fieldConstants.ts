@@ -122,25 +122,13 @@ export const RETAILER_KH27_PLAN_OPTIONS = [
   "30 Bag & Above",
 ] as const;
 
-// 4 Retailer Survey Sub-Types with distinct form_fields segments
+// 2 Retailer Activity Types with distinct form_fields segments
 export const RETAILER_SURVEY_SUBTYPES = [
-  {
-    value: "Sale Order & Stock",
-    segment: "retailer_order_stock",
-    labelEn: "Sale Order & Stock",
-    labelHi: "सेल ऑर्डर और स्टॉक",
-  },
   {
     value: "POG",
     segment: "retailer_pog",
     labelEn: "POG",
     labelHi: "POG",
-  },
-  {
-    value: "Collection",
-    segment: "retailer_collection",
-    labelEn: "Collection",
-    labelHi: "कलेक्शन",
   },
   {
     value: "Sales Plan",
@@ -155,63 +143,90 @@ export type RetailerSurveySubType = (typeof RETAILER_SURVEY_SUBTYPES)[number];
 export const FARMER_SEGMENT_OPTIONS = [
   {
     value: "all",
-    label: "All Farmers / Common",
-    shortLabel: "All",
+    label: "All Farmers/Common",
+    shortLabel: "All Farmers/Common",
+    activity_type: "One to One Farmer Visit",
     badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
   },
   {
-    value: "existing_lg_user",
-    label: "Existing + LG User",
-    shortLabel: "Existing • LG User",
+    value: "lg_user",
+    label: "LG User",
+    shortLabel: "LG User",
+    activity_type: "One to One Farmer Visit",
     badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-300",
   },
   {
-    value: "existing_non_lg",
-    label: "Existing + Non-LG User",
-    shortLabel: "Existing • Non-LG",
+    value: "lg_non_user",
+    label: "LG Non-User",
+    shortLabel: "LG Non-User",
+    activity_type: "One to One Farmer Visit",
     badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
   },
   {
-    value: "new_lg_user",
-    label: "New + LG User",
-    shortLabel: "New • LG User",
-    badgeClass: "bg-teal-100 text-teal-900 border-teal-300",
-  },
-  {
-    value: "new_non_lg",
-    label: "New + Non-LG User",
-    shortLabel: "New • Non-LG",
-    badgeClass: "bg-sky-100 text-sky-900 border-sky-300",
-  },
-  {
-    value: "retailer_order_stock",
-    label: "Retailer • Sale Order & Stock",
-    shortLabel: "Retailer • Order & Stock",
-    badgeClass: "bg-indigo-100 text-indigo-900 border-indigo-300",
-  },
-  {
     value: "retailer_pog",
-    label: "Retailer • POG",
-    shortLabel: "Retailer • POG",
+    label: "Retailer - POG",
+    shortLabel: "Retailer - POG",
+    activity_type: "One to One Retailer Visit",
     badgeClass: "bg-purple-100 text-purple-900 border-purple-300",
   },
   {
-    value: "retailer_collection",
-    label: "Retailer • Collection",
-    shortLabel: "Retailer • Collection",
-    badgeClass: "bg-orange-100 text-orange-900 border-orange-300",
-  },
-  {
     value: "retailer_sales_plan",
-    label: "Retailer • Sales Plan",
-    shortLabel: "Retailer • Sales Plan",
+    label: "Retailer - Sales Plan",
+    shortLabel: "Retailer - Sales Plan",
+    activity_type: "One to One Retailer Visit",
     badgeClass: "bg-cyan-100 text-cyan-900 border-cyan-300",
   },
 ] as const;
 
 export type FarmerSegmentValue = (typeof FARMER_SEGMENT_OPTIONS)[number]["value"];
 
-// Activity types exposed in /admin -> Custom Form Builder
+// Exact 5 selectable sections in /admin -> Custom Form Builder (multi-select & clone)
+export const FORM_BUILDER_SECTIONS = [
+  {
+    id: "all",
+    label: "All Farmers/Common",
+    sublabel: "One to One Farmer Visit",
+    activity_type: "One to One Farmer Visit",
+    farmer_segment: "all",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  {
+    id: "lg_user",
+    label: "LG User",
+    sublabel: "One to One Farmer Visit",
+    activity_type: "One to One Farmer Visit",
+    farmer_segment: "lg_user",
+    badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-300",
+  },
+  {
+    id: "lg_non_user",
+    label: "LG Non-User",
+    sublabel: "One to One Farmer Visit",
+    activity_type: "One to One Farmer Visit",
+    farmer_segment: "lg_non_user",
+    badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+  },
+  {
+    id: "retailer_pog",
+    label: "Retailer - POG",
+    sublabel: "One to One Retailer Visit",
+    activity_type: "One to One Retailer Visit",
+    farmer_segment: "retailer_pog",
+    badgeClass: "bg-purple-100 text-purple-900 border-purple-300",
+  },
+  {
+    id: "retailer_sales_plan",
+    label: "Retailer - Sales Plan",
+    sublabel: "One to One Retailer Visit",
+    activity_type: "One to One Retailer Visit",
+    farmer_segment: "retailer_sales_plan",
+    badgeClass: "bg-cyan-100 text-cyan-900 border-cyan-300",
+  },
+] as const;
+
+export type FormBuilderSection = (typeof FORM_BUILDER_SECTIONS)[number];
+
+// Activity types exposed in /admin -> Custom Form Builder filters
 export const FORM_BUILDER_ACTIVITY_TYPES = [
   "One to One Farmer Visit",
   "One to One Retailer Visit",
@@ -220,18 +235,42 @@ export const FORM_BUILDER_ACTIVITY_TYPES = [
   POSA_ACTIVITY_TYPE_DB,
 ] as const;
 
-export function resolveFarmerSegment(
-  isExistingFarmer: boolean,
-  isLgUser: boolean
-): "existing_lg_user" | "existing_non_lg" | "new_lg_user" | "new_non_lg" {
-  if (isExistingFarmer && isLgUser) return "existing_lg_user";
-  if (isExistingFarmer && !isLgUser) return "existing_non_lg";
-  if (!isExistingFarmer && isLgUser) return "new_lg_user";
-  return "new_non_lg";
+/**
+ * Normalizes any legacy segment code from Supabase into one of the 5 canonical segments.
+ */
+export function normalizeFarmerSegment(
+  segment: string | null | undefined
+): FarmerSegmentValue {
+  const seg = String(segment ?? "all").trim().toLowerCase();
+  if (seg === "lg_user" || seg.includes("existing_lg") || seg.includes("new_lg")) {
+    return "lg_user";
+  }
+  if (
+    seg === "lg_non_user" ||
+    seg.includes("existing_non_lg") ||
+    seg.includes("new_non_lg")
+  ) {
+    return "lg_non_user";
+  }
+  if (seg === "retailer_pog") return "retailer_pog";
+  if (seg === "retailer_sales_plan") return "retailer_sales_plan";
+  return "all";
+}
+
+export function resolveFarmerSegment(isLgUser: boolean): "lg_user" | "lg_non_user" {
+  return isLgUser ? "lg_user" : "lg_non_user";
+}
+
+export function matchesFarmerSegment(
+  fieldSegment: string | null | undefined,
+  activeSegment: "lg_user" | "lg_non_user"
+): boolean {
+  const normalized = normalizeFarmerSegment(fieldSegment);
+  return normalized === "all" || normalized === activeSegment;
 }
 
 export function getFarmerSegmentMeta(segment: string | null | undefined) {
-  const key = String(segment ?? "all").trim().toLowerCase();
+  const key = normalizeFarmerSegment(segment);
   return (
     FARMER_SEGMENT_OPTIONS.find((item) => item.value === key) ??
     FARMER_SEGMENT_OPTIONS[0]

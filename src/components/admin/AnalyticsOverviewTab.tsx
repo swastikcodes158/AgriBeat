@@ -117,7 +117,7 @@ export function AnalyticsOverviewTab({
     <div className="space-y-5">
       {/* 6 Executive KPI Cards */}
       <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-        {/* 1. Total Activities Logged */}
+        {/* 1. Total Activities Logged (App + Historical Master Data) */}
         <article className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -127,23 +127,27 @@ export function AnalyticsOverviewTab({
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
                 <OdometerNumber value={kpis.totalSurveys} />
               </p>
+              <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                App: {kpis.appActivitiesCount.toLocaleString("en-IN")} • Historical:{" "}
+                {kpis.historicalVisitsCount.toLocaleString("en-IN")}
+              </p>
             </div>
             <div className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
               <ClipboardCheck className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+          <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-              Farmer: {kpis.farmerVisits}
+              Farmer: {kpis.farmerVisits.toLocaleString("en-IN")}
             </span>
             <span className="rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">
-              Retailer: {kpis.retailerVisits}
+              Retailer: {kpis.retailerVisits.toLocaleString("en-IN")}
             </span>
             <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
-              Demo: {kpis.demoVisits}
+              Demo: {kpis.demoVisits.toLocaleString("en-IN")}
             </span>
             <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
-              Group: {kpis.groupMeetings}
+              Group: {kpis.groupMeetings.toLocaleString("en-IN")}
             </span>
             {kpis.hqVisits > 0 && (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
@@ -153,12 +157,12 @@ export function AnalyticsOverviewTab({
           </div>
         </article>
 
-        {/* 2. Total Agri Land */}
+        {/* 2. Total Agri Land / Farmers Mapped */}
         <article className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                2. Total Agri Land
+                2. Total Agri Land / Farmers
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
                 <OdometerNumber
@@ -172,15 +176,15 @@ export function AnalyticsOverviewTab({
               <Sprout className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-600">
-            <span>
-              LG User Land:{" "}
-              <strong className="text-emerald-800">
-                {kpis.lgUserAcres.toLocaleString("en-IN")} ac
-              </strong>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800">
+              LG User: {kpis.lgUsersCount.toLocaleString("en-IN")}
             </span>
-            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
-              {kpis.farmersSurveyedCount.toLocaleString("en-IN")} Farmers
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
+              LG Non-User: {kpis.lgNonUsersCount.toLocaleString("en-IN")}
+            </span>
+            <span className="rounded-full bg-teal-50 px-2 py-0.5 font-bold text-teal-800">
+              Total: {kpis.farmersSurveyedCount.toLocaleString("en-IN")}
             </span>
           </div>
         </article>
@@ -261,8 +265,19 @@ export function AnalyticsOverviewTab({
               <Store className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2 text-xs">
-            <span className="text-slate-600">Total dealers covered</span>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600">
+              {kpis.totalRetailerPotentialKg > 0 ? (
+                <>
+                  Counter Potential:{" "}
+                  <strong className="text-slate-900">
+                    {kpis.totalRetailerPotentialKg.toLocaleString("en-IN")} kg
+                  </strong>
+                </>
+              ) : (
+                "Total dealers covered"
+              )}
+            </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
               <Award className="h-3 w-3 text-amber-600" />
               {kpis.highVolumeDealersCount} High-Vol (30+ Bags)

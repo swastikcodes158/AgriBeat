@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => null)) as {
       activity_type?: unknown;
       farmer_segment?: unknown;
+      targets?: Array<{ activity_type?: unknown; farmer_segment?: unknown }>;
       field_key?: unknown;
       label_en?: unknown;
       label_hi?: unknown;
@@ -77,12 +78,6 @@ export async function POST(request: NextRequest) {
       sort_order?: unknown;
     } | null;
 
-    const activityType =
-      typeof body?.activity_type === "string" ? body.activity_type.trim() : "";
-    const farmerSegment =
-      typeof body?.farmer_segment === "string" && body.farmer_segment.trim()
-        ? body.farmer_segment.trim()
-        : "all";
     const labelEn =
       typeof body?.label_en === "string" ? body.label_en.trim() : "";
     const labelHi =
@@ -105,40 +100,74 @@ export async function POST(request: NextRequest) {
       ? body.options_json.map((o) => String(o).trim()).filter(Boolean)
       : [];
 
-    if (!activityType || !labelEn || !fieldKey) {
+    // Support both batch `targets: [{ activity_type, farmer_segment }]` and single legacy payload
+    const rawTargets = Array.isArray(body?.targets) && body.targets.length > 0
+      ? body.targets
+      : [
+          {
+            activity_type: body?.activity_type,
+            farmer_segment: body?.farmer_segment,
+          },
+        ];
+
+    const seenKeys = new Set<string>();
+    const targets: Array<{ activity_type: string; farmer_segment: string }> = [];
+    for (const t of rawTargets) {
+      const aType =
+        typeof t?.activity_type === "string" ? t.activity_type.trim() : "";
+      const fSeg =
+        typeof t?.farmer_segment === "string" && t.farmer_segment.trim()
+          ? t.farmer_segment.trim()
+          : "all";
+      if (!aType) continue;
+      const dedupeKey = `${aType}::${fSeg}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      targets.push({ activity_type: aType, farmer_segment: fSeg });
+    }
+
+    if (targets.length === 0 || !labelEn || !fieldKey) {
       return NextResponse.json(
-        { error: "activity_type and label_en are required." },
+        { error: "At least one target section and label_en are required." },
         { status: 400 }
       );
     }
 
+    const sortOrder = Number(body?.sort_order ?? 1);
+    const isRequired = Boolean(body?.is_required);
+
+    const rowsToInsert = targets.map((t) => ({
+      company_id: auth.session.company_id,
+      activity_type: t.activity_type,
+      farmer_segment: t.farmer_segment,
+      field_key: fieldKey,
+      label_en: labelEn,
+      label_hi: labelHi,
+      field_type: fieldType,
+      options_json: safeOptions,
+      is_required: isRequired,
+      sort_order: sortOrder,
+      is_active: true,
+    }));
+
     const supabase = getSupabaseAdminClient();
     const { data, error } = await supabase
       .from("form_fields")
-      .insert({
-        company_id: auth.session.company_id,
-        activity_type: activityType,
-        farmer_segment: farmerSegment,
-        field_key: fieldKey,
-        label_en: labelEn,
-        label_hi: labelHi,
-        field_type: fieldType,
-        options_json: safeOptions,
-        is_required: Boolean(body?.is_required),
-        sort_order: Number(body?.sort_order ?? 1),
-        is_active: true,
-      })
-      .select("*")
-      .single();
+      .insert(rowsToInsert)
+      .select("*");
 
     if (error) {
       return NextResponse.json(
-        { error: `Failed to create field: ${error.message}` },
+        { error: `Failed to create field(s): ${error.message}` },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ field: data }, { status: 201 });
+    const inserted = (data ?? []) as unknown as FormField[];
+    return NextResponse.json(
+      { field: inserted[0] ?? null, fields: inserted },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       {

@@ -7,14 +7,16 @@ import {
   ArrowUpDown,
   Download,
   FileSpreadsheet,
+  MapPin,
   Search,
   Sprout,
   Store,
 } from "lucide-react";
+import { getVillageTehsil } from "@/lib/fieldApi";
 import { formatDate, formatMobile } from "@/lib/routing";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
-type DirectoryMode = "farmers" | "retailers";
+type DirectoryMode = "farmers" | "retailers" | "villages";
 type SortDir = "desc" | "asc";
 
 function escapeCsvCell(value: unknown): string {
@@ -97,7 +99,8 @@ export function DirectoryExportTab({
         r.mobile.includes(q) ||
         (r.place ?? "").toLowerCase().includes(q) ||
         (v?.village_name ?? "").toLowerCase().includes(q) ||
-        (v?.district ?? "").toLowerCase().includes(q)
+        (v?.district ?? "").toLowerCase().includes(q) ||
+        getVillageTehsil(v).toLowerCase().includes(q)
       );
     });
     return [...list].sort((a, b) => {
@@ -107,6 +110,28 @@ export function DirectoryExportTab({
       return a.firm_name.localeCompare(b.firm_name);
     });
   }, [retailers, searchQuery, sortDir, villageById]);
+
+  const filteredVillages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = villages.filter((v) => {
+      if (!q) return true;
+      return (
+        (v.village_name ?? "").toLowerCase().includes(q) ||
+        (v.district ?? "").toLowerCase().includes(q) ||
+        getVillageTehsil(v).toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      const ta =
+        Number(a.rabi_corn_potential_kg ?? 0) +
+        Number(a.kharif_corn_potential_kg ?? 0);
+      const tb =
+        Number(b.rabi_corn_potential_kg ?? 0) +
+        Number(b.kharif_corn_potential_kg ?? 0);
+      if (ta !== tb) return sortDir === "desc" ? tb - ta : ta - tb;
+      return (a.village_name ?? "").localeCompare(b.village_name ?? "");
+    });
+  }, [searchQuery, sortDir, villages]);
 
   function toggleSort() {
     setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
@@ -121,6 +146,7 @@ export function DirectoryExportTab({
           "Farmer Name",
           "Mobile",
           "Village",
+          "Tehsil",
           "District",
           "Total Agri Land (Acres)",
           "User Status",
@@ -135,6 +161,7 @@ export function DirectoryExportTab({
             f.name,
             f.mobile,
             v?.village_name ?? "",
+            getVillageTehsil(v),
             v?.district ?? "",
             f.total_acres ?? 0,
             f.user_status ?? "",
@@ -145,7 +172,7 @@ export function DirectoryExportTab({
           ];
         })
       );
-    } else {
+    } else if (mode === "retailers") {
       downloadCsvFile(
         `agribeat_retailers_campaign_${dateStamp}.csv`,
         [
@@ -153,6 +180,7 @@ export function DirectoryExportTab({
           "Mobile",
           "Place",
           "Village",
+          "Tehsil",
           "District",
           "KH27 Sales Plan",
           "Total Activities",
@@ -165,10 +193,35 @@ export function DirectoryExportTab({
             r.mobile,
             r.place ?? "",
             v?.village_name ?? "",
+            getVillageTehsil(v),
             v?.district ?? "",
             r.kh27_sales_plan ?? "",
             Number(r.survey_count ?? 0),
             r.last_visited_at ? formatDate(r.last_visited_at) : "",
+          ];
+        })
+      );
+    } else {
+      downloadCsvFile(
+        `agribeat_villages_corn_potential_${dateStamp}.csv`,
+        [
+          "Village Name",
+          "District",
+          "Tehsil",
+          "Rabi Corn Potential (KG)",
+          "Kharif Corn Potential (KG)",
+          "Total Corn Potential (KG)",
+        ],
+        filteredVillages.map((v) => {
+          const rabi = Number(v.rabi_corn_potential_kg ?? 0);
+          const kharif = Number(v.kharif_corn_potential_kg ?? 0);
+          return [
+            v.village_name,
+            v.district,
+            getVillageTehsil(v),
+            rabi,
+            kharif,
+            rabi + kharif,
           ];
         })
       );
@@ -218,6 +271,18 @@ export function DirectoryExportTab({
                 <Store className="h-3.5 w-3.5" />
                 <span>Retailers ({retailers.length})</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setMode("villages")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  mode === "villages"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                <span>Villages ({villages.length})</span>
+              </button>
             </div>
 
             <div className="relative min-w-[220px] flex-1 sm:flex-initial">
@@ -263,7 +328,7 @@ export function DirectoryExportTab({
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Farmer</th>
-                  <th className="px-3 py-3">Village / District</th>
+                  <th className="px-3 py-3">Village / Tehsil / District</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3 text-right">Total Agri Land</th>
                   <th className="px-3 py-3 text-right">KH26 / KH27 Pkts</th>
@@ -312,6 +377,7 @@ export function DirectoryExportTab({
                           <p className="font-medium">{v?.village_name ?? "—"}</p>
                           <p className="text-[11px] text-slate-500">
                             {v?.district ?? "—"}
+                            {getVillageTehsil(v) ? ` • ${getVillageTehsil(v)}` : ""}
                           </p>
                         </td>
                         <td className="px-3 py-3">
@@ -350,13 +416,13 @@ export function DirectoryExportTab({
                 )}
               </tbody>
             </table>
-          ) : (
+          ) : mode === "retailers" ? (
             <table className="w-full min-w-[740px] text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Retailer Firm</th>
                   <th className="px-3 py-3">Place</th>
-                  <th className="px-3 py-3">Village / District</th>
+                  <th className="px-3 py-3">Village / Tehsil / District</th>
                   <th className="px-3 py-3">KH27 Sales Plan</th>
                   <th className="px-4 py-3 text-right">
                     <button
@@ -403,6 +469,7 @@ export function DirectoryExportTab({
                           <p className="font-medium">{v?.village_name ?? "—"}</p>
                           <p className="text-[11px] text-slate-500">
                             {v?.district ?? "—"}
+                            {getVillageTehsil(v) ? ` • ${getVillageTehsil(v)}` : ""}
                           </p>
                         </td>
                         <td className="px-3 py-3">
@@ -423,6 +490,68 @@ export function DirectoryExportTab({
                               {formatDate(r.last_visited_at)}
                             </p>
                           )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Village Name</th>
+                  <th className="px-3 py-3">District</th>
+                  <th className="px-3 py-3">Tehsil</th>
+                  <th className="px-3 py-3 text-right">Rabi Potential (KG)</th>
+                  <th className="px-3 py-3 text-right">Kharif Potential (KG)</th>
+                  <th className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={toggleSort}
+                      className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
+                    >
+                      <span>Total Potential (KG)</span>
+                      <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredVillages.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-4 py-8 text-center text-xs text-slate-500"
+                    >
+                      No villages found matching your search.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredVillages.map((v) => {
+                    const rabi = Number(v.rabi_corn_potential_kg ?? 0);
+                    const kharif = Number(v.kharif_corn_potential_kg ?? 0);
+                    const total = rabi + kharif;
+                    return (
+                      <tr key={v.id} className="hover:bg-emerald-50/35">
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          {v.village_name}
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          {v.district || "—"}
+                        </td>
+                        <td className="px-3 py-3 text-slate-700">
+                          {getVillageTehsil(v) || "—"}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-amber-800 font-semibold">
+                          {rabi.toLocaleString("en-IN")}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-emerald-800 font-semibold">
+                          {kharif.toLocaleString("en-IN")}
+                        </td>
+                        <td className="px-4 py-3 text-right font-extrabold tabular-nums text-slate-900">
+                          {total.toLocaleString("en-IN")} kg
                         </td>
                       </tr>
                     );

@@ -14,7 +14,9 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  Copy,
   GripVertical,
   ListChecks,
   Loader2,
@@ -28,7 +30,7 @@ import {
 } from "lucide-react";
 import {
   batchUpdateFormFieldOrders,
-  createFormField,
+  createFormFieldsBatch,
   deleteFormField,
   fetchAllFormFieldsForAdmin,
   toggleFormFieldActive,
@@ -37,7 +39,9 @@ import {
 import {
   FARMER_SEGMENT_OPTIONS,
   FORM_BUILDER_ACTIVITY_TYPES,
+  FORM_BUILDER_SECTIONS,
   getFarmerSegmentMeta,
+  normalizeFarmerSegment,
 } from "@/lib/fieldConstants";
 import type { FormField, Json } from "@/types/database";
 
@@ -77,11 +81,10 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
   const [filterActivity, setFilterActivity] = useState<string>("ALL");
   const [filterSegment, setFilterSegment] = useState<string>("ALL");
 
-  // Add-question form state
-  const [activityType, setActivityType] = useState<string>(
-    FORM_BUILDER_ACTIVITY_TYPES[0]
-  );
-  const [farmerSegment, setFarmerSegment] = useState<string>("all");
+  // Add-question form state (multi-section checkbox/pill selector)
+  const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([
+    FORM_BUILDER_SECTIONS[0].id,
+  ]);
   const [labelEn, setLabelEn] = useState("");
   const [labelHi, setLabelHi] = useState("");
   const [fieldKey, setFieldKey] = useState("");
@@ -91,6 +94,74 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
   const [isRequired, setIsRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Copy-to-Other-Sections modal state
+  const [cloningField, setCloningField] = useState<FormField | null>(null);
+  const [cloneSectionIds, setCloneSectionIds] = useState<string[]>([]);
+  const [cloneSaving, setCloneSaving] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
+
+  function toggleSectionSelection(
+    id: string,
+    setter: React.Dispatch<React.SetStateAction<string[]>>
+  ) {
+    setter((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function openCloneModal(field: FormField) {
+    setCloningField(field);
+    setCloneSectionIds([]);
+    setCloneError(null);
+  }
+
+  async function handleConfirmClone(e: FormEvent) {
+    e.preventDefault();
+    if (!cloningField) return;
+    setCloneError(null);
+
+    if (cloneSectionIds.length === 0) {
+      setCloneError("Select at least one destination section to copy into.");
+      return;
+    }
+
+    const targets = FORM_BUILDER_SECTIONS.filter((sec) =>
+      cloneSectionIds.includes(sec.id)
+    ).map((sec) => ({
+      activity_type: sec.activity_type,
+      farmer_segment: sec.farmer_segment,
+    }));
+
+    setCloneSaving(true);
+    try {
+      const inserted = await createFormFieldsBatch({
+        company_id: companyId,
+        targets,
+        field_key: cloningField.field_key,
+        label_en: cloningField.label_en,
+        label_hi: cloningField.label_hi ?? cloningField.label_en,
+        field_type: cloningField.field_type,
+        options_json: Array.isArray(cloningField.options_json)
+          ? cloningField.options_json
+          : [],
+        is_required: Boolean(cloningField.is_required),
+        sort_order: Number(cloningField.sort_order ?? 10),
+      });
+
+      setCloningField(null);
+      setNotice(
+        `Copied "${cloningField.label_en}" into ${inserted.length} section(s).`
+      );
+      await loadFields();
+    } catch (err) {
+      setCloneError(
+        err instanceof Error ? err.message : "Failed to copy question."
+      );
+    } finally {
+      setCloneSaving(false);
+    }
+  }
 
   // Edit Question modal state
   const [editingField, setEditingField] = useState<FormField | null>(null);
@@ -105,7 +176,7 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
 
   function openEditModal(field: FormField) {
     setEditingField(field);
-    setEditSegment(String(field.farmer_segment ?? "all"));
+    setEditSegment(normalizeFarmerSegment(field.farmer_segment));
     setEditLabelEn(field.label_en ?? "");
     setEditLabelHi(field.label_hi ?? "");
     setEditFieldType(field.field_type ?? "text");
@@ -205,7 +276,7 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
         return false;
       }
       if (filterSegment !== "ALL") {
-        const seg = String(f.farmer_segment ?? "all").trim().toLowerCase();
+        const seg = normalizeFarmerSegment(f.farmer_segment);
         if (seg !== filterSegment) return false;
       }
       return true;
@@ -241,12 +312,23 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
       optionsJson = list;
     }
 
+    if (selectedSectionIds.length === 0) {
+      setError("Please select at least one target section.");
+      return;
+    }
+
+    const targets = FORM_BUILDER_SECTIONS.filter((sec) =>
+      selectedSectionIds.includes(sec.id)
+    ).map((sec) => ({
+      activity_type: sec.activity_type,
+      farmer_segment: sec.farmer_segment,
+    }));
+
     setSaving(true);
     try {
-      await createFormField({
+      const inserted = await createFormFieldsBatch({
         company_id: companyId,
-        activity_type: activityType,
-        farmer_segment: farmerSegment,
+        targets,
         field_key: cleanKey,
         label_en: cleanLabelEn,
         label_hi: labelHi.trim() || cleanLabelEn,
@@ -261,7 +343,9 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
       setFieldKey("");
       setOptionsText("");
       setIsRequired(false);
-      setNotice("Custom question added successfully.");
+      setNotice(
+        `Added question to ${inserted.length} section(s) successfully.`
+      );
       await loadFields();
     } catch (err) {
       setError(
@@ -428,45 +512,45 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
 
         <form onSubmit={handleAddField} className="space-y-3.5">
           <div>
-            <label
-              htmlFor="fb-activity"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Activity Type
-            </label>
-            <select
-              id="fb-activity"
-              value={activityType}
-              onChange={(e) => setActivityType(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            >
-              {FORM_BUILDER_ACTIVITY_TYPES.map((typeLabel) => (
-                <option key={typeLabel} value={typeLabel}>
-                  {typeLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="fb-segment"
-              className="mb-1 block text-xs font-semibold text-emerald-800"
-            >
-              Target Farmer Segment
-            </label>
-            <select
-              id="fb-segment"
-              value={farmerSegment}
-              onChange={(e) => setFarmerSegment(e.target.value)}
-              className="w-full rounded-xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2.5 text-sm font-bold text-emerald-950 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-600/20"
-            >
-              {FARMER_SEGMENT_OPTIONS.map((seg) => (
-                <option key={seg.value} value={seg.value}>
-                  {seg.label}
-                </option>
-              ))}
-            </select>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-emerald-800">
+                Target Sections (select 1 or more) *
+              </span>
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                {selectedSectionIds.length} selected
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-2">
+              {FORM_BUILDER_SECTIONS.map((sec) => {
+                const checked = selectedSectionIds.includes(sec.id);
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    aria-pressed={checked}
+                    onClick={() =>
+                      toggleSectionSelection(sec.id, setSelectedSectionIds)
+                    }
+                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-[11px] font-bold transition ${
+                      checked
+                        ? "border-emerald-700 bg-emerald-700 text-white shadow-2xs"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400"
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                        checked
+                          ? "border-white/70 bg-white/20 text-white"
+                          : "border-slate-300 bg-slate-50 text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </span>
+                    <span className="truncate">{sec.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div>
@@ -794,6 +878,16 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
                       <button
                         type="button"
                         disabled={busy}
+                        onClick={() => openCloneModal(field)}
+                        title="Copy to Other Sections"
+                        aria-label={`Copy ${field.label_en} to other sections`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
                         onClick={() => openEditModal(field)}
                         title="Edit question"
                         aria-label={`Edit ${field.label_en}`}
@@ -999,6 +1093,126 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
                     <Save className="h-4 w-4" />
                   )}
                   <span>{editSaving ? "Saving..." : "Save Changes"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Copy to Other Sections Modal */}
+      {cloningField && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+          onClick={() => setCloningField(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Copy Question to Other Sections"
+            className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-sky-900 to-sky-700 px-5 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <Copy className="h-4 w-4 text-sky-200" />
+                <div>
+                  <h2 className="text-base font-bold leading-tight">
+                    Copy to Other Sections
+                  </h2>
+                  <p className="truncate text-[11px] text-sky-100">
+                    {cloningField.label_en}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCloningField(null)}
+                aria-label="Close copy modal"
+                className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmClone} className="space-y-4 p-5">
+              <p className="text-xs text-slate-600">
+                Select one or more target sections to clone this question into
+                (keeps exact Hindi/English labels, options, and type):
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {FORM_BUILDER_SECTIONS.map((sec) => {
+                  const isSource =
+                    sec.activity_type === cloningField.activity_type &&
+                    sec.farmer_segment ===
+                      normalizeFarmerSegment(cloningField.farmer_segment);
+                  const checked = cloneSectionIds.includes(sec.id);
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      disabled={isSource}
+                      aria-pressed={checked}
+                      onClick={() =>
+                        toggleSectionSelection(sec.id, setCloneSectionIds)
+                      }
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-[11px] font-bold transition ${
+                        isSource
+                          ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                          : checked
+                            ? "border-sky-700 bg-sky-700 text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-sky-400"
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          checked
+                            ? "border-white/70 bg-white/20 text-white"
+                            : "border-slate-300 bg-slate-50 text-transparent"
+                        }`}
+                      >
+                        <Check className="h-3 w-3" strokeWidth={3} />
+                      </span>
+                      <span className="truncate">
+                        {sec.label}
+                        {isSource ? " (source)" : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {cloneError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{cloneError}</span>
+                </div>
+              )}
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCloningField(null)}
+                  disabled={cloneSaving}
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={cloneSaving || cloneSectionIds.length === 0}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
+                >
+                  {cloneSaving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  <span>
+                    {cloneSaving
+                      ? "Copying..."
+                      : `Copy (${cloneSectionIds.length})`}
+                  </span>
                 </button>
               </div>
             </form>

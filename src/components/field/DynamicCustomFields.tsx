@@ -47,6 +47,7 @@ interface DynamicCustomFieldsProps {
   fields: FormField[];
   loading: boolean;
   values: CustomResponseMap;
+  previousValues?: CustomResponseMap | null;
   lang: Lang;
   segmentBadge?: {
     label: string;
@@ -55,10 +56,21 @@ interface DynamicCustomFieldsProps {
   onChange: (fieldKey: string, value: string | number | boolean | string[]) => void;
 }
 
+function formatPreviousAnswer(
+  val: string | number | boolean | string[] | undefined,
+  lang: Lang
+): string {
+  if (val === undefined || val === null || val === "") return "";
+  if (typeof val === "boolean") return val ? t(lang, "yes") : t(lang, "no");
+  if (Array.isArray(val)) return val.join(", ");
+  return String(val);
+}
+
 export function DynamicCustomFields({
   fields,
   loading,
   values,
+  previousValues = null,
   lang,
   segmentBadge = null,
   onChange,
@@ -248,6 +260,20 @@ export function DynamicCustomFields({
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
               />
             )}
+
+            {previousValues && (() => {
+              const prevFormatted = formatPreviousAnswer(
+                previousValues[field.field_key],
+                lang
+              );
+              if (!prevFormatted) return null;
+              return (
+                <p className="text-[11px] font-medium text-indigo-700">
+                  {t(lang, "prevAnswerPrefix")}:{" "}
+                  <span className="font-semibold">{prevFormatted}</span>
+                </p>
+              );
+            })()}
           </div>
         );
       })}

@@ -131,9 +131,10 @@ export function DashboardTab({
               <OdometerNumber value={metrics?.totalActivities ?? 0} />
             )}
           </p>
-          <p className="text-[10px] font-bold text-emerald-700">
-            {t(lang, "dashTodaySubPrefix")}:{" "}
-            {loadingMetrics && !metrics ? "…" : (metrics?.activitiesToday ?? 0)}
+          <p className="truncate text-[10px] font-bold text-emerald-700">
+            {t(lang, "dashAppSub")}: {metrics?.appActivitiesCount ?? 0} •{" "}
+            {t(lang, "dashPreloadedSub")}:{" "}
+            {metrics?.historicalVisitsTotal ?? 0}
           </p>
         </article>
 
@@ -152,8 +153,11 @@ export function DashboardTab({
               <OdometerNumber value={metrics?.farmerVisits ?? 0} />
             )}
           </p>
-          <p className="text-[10px] font-medium text-slate-500">
-            {t(lang, "dashFarmerVisitsSub")}
+          <p className="truncate text-[10px] font-medium text-slate-500">
+            {t(lang, "dashFarmerVisitsSub")}:{" "}
+            <strong className="text-slate-700">
+              {metrics?.mappedFarmersCount ?? 0}
+            </strong>
           </p>
         </article>
 
@@ -172,8 +176,11 @@ export function DashboardTab({
               <OdometerNumber value={metrics?.retailerVisits ?? 0} />
             )}
           </p>
-          <p className="text-[10px] font-medium text-slate-500">
-            {t(lang, "dashRetailerVisitsSub")}
+          <p className="truncate text-[10px] font-medium text-slate-500">
+            {t(lang, "dashRetailerVisitsSub")}:{" "}
+            <strong className="text-slate-700">
+              {metrics?.mappedRetailersCount ?? 0}
+            </strong>
           </p>
         </article>
 

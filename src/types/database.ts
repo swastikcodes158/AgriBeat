@@ -62,7 +62,10 @@ export type VillageBeat = {
   region_name: string;
   district: string;
   taluka: string;
+  tehsil?: string | null;
   village_name: string;
+  rabi_corn_potential_kg?: number | null;
+  kharif_corn_potential_kg?: number | null;
   lat: number | null;
   lng: number | null;
   assigned_emp_id: string | null;
@@ -72,11 +75,15 @@ export type VillageBeat = {
 export type Farmer = {
   id: string;
   company_id: string;
+  emp_id?: string | null;
   mobile: string;
   name: string;
   village_id: string | null;
+  village_name?: string | null;
+  district?: string | null;
   total_acres: number | null;
   user_status: string | null;
+  is_lg_user?: boolean | null;
   kh26_pkts: number | null;
   kh27_planned_pkts: number | null;
   survey_count?: number | null;
@@ -86,24 +93,23 @@ export type Farmer = {
 export type Retailer = {
   id: string;
   company_id: string;
+  emp_id?: string | null;
   mobile: string;
   firm_name: string;
   place: string | null;
+  district?: string | null;
   village_id: string | null;
   kh27_sales_plan: string | number | null;
+  counter_potential_kg?: number | null;
   survey_count?: number | null;
   last_visited_at?: string | null;
 };
 
 export type FarmerSegment =
   | "all"
-  | "existing_lg_user"
-  | "existing_non_lg"
-  | "new_lg_user"
-  | "new_non_lg"
-  | "retailer_order_stock"
+  | "lg_user"
+  | "lg_non_user"
   | "retailer_pog"
-  | "retailer_collection"
   | "retailer_sales_plan";
 
 export type FormField = {
@@ -296,7 +302,10 @@ export type Database = {
           p_emp_id: string;
           p_region: string;
           p_district: string;
+          p_tehsil: string;
           p_village_name: string;
+          p_rabi_corn_potential_kg: number;
+          p_kharif_corn_potential_kg: number;
           p_lat: number | null;
           p_lng: number | null;
         };
