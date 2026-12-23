@@ -134,6 +134,7 @@ async function fetchCompanyFarmersPaginated(
       .from("farmers")
       .select("*")
       .eq("company_id", companyId)
+      .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) {
       throw new Error(`Failed to load farmers: ${error.message}`);
@@ -157,6 +158,7 @@ async function fetchCompanyRetailersPaginated(
       .from("retailers")
       .select("*")
       .eq("company_id", companyId)
+      .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) {
       throw new Error(`Failed to load retailers: ${error.message}`);
@@ -276,20 +278,11 @@ export async function fetchFarmerCountsByVillage(
   villageIds: string[]
 ): Promise<Record<string, number>> {
   if (villageIds.length === 0) return {};
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from("farmers")
-    .select("village_id")
-    .eq("company_id", companyId)
-    .in("village_id", villageIds);
-
-  if (error) {
-    return {};
-  }
-
+  const idSet = new Set(villageIds);
+  const all = await fetchCompanyFarmersPaginated(companyId);
   const map: Record<string, number> = {};
-  for (const row of data ?? []) {
-    if (!row.village_id) continue;
+  for (const row of all) {
+    if (!row.village_id || !idSet.has(row.village_id)) continue;
     map[row.village_id] = (map[row.village_id] ?? 0) + 1;
   }
   return map;
@@ -717,8 +710,14 @@ export async function fetchEmployeeDashboardData(
       }
       return list;
     })(),
-    fetchCompanyFarmersPaginated(companyId).catch(() => [] as Farmer[]),
-    fetchCompanyRetailersPaginated(companyId).catch(() => [] as Retailer[]),
+    fetchCompanyFarmersPaginated(companyId).catch((err) => {
+      console.error("Failed to load farmers for dashboard:", err);
+      return [] as Farmer[];
+    }),
+    fetchCompanyRetailersPaginated(companyId).catch((err) => {
+      console.error("Failed to load retailers for dashboard:", err);
+      return [] as Retailer[];
+    }),
   ]);
 
   const assignedVillageIds = new Set(villages.map((v) => v.id).filter(Boolean));

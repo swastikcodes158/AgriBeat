@@ -96,6 +96,7 @@ export async function GET(request: NextRequest) {
           .from("farmers")
           .select("*")
           .eq("company_id", companyId)
+          .order("id", { ascending: true })
           .range(from, to);
         if (error) throw new Error(`Failed to load farmers: ${error.message}`);
         return (data ?? []).map(normalizeFarmerRow);
@@ -105,6 +106,7 @@ export async function GET(request: NextRequest) {
           .from("retailers")
           .select("*")
           .eq("company_id", companyId)
+          .order("id", { ascending: true })
           .range(from, to);
         if (error) throw new Error(`Failed to load retailers: ${error.message}`);
         return (data ?? []).map(normalizeRetailerRow);
