@@ -1,5 +1,6 @@
 import { EMPLOYEE_COLUMNS, REGION_NAME } from "@/lib/constants";
 import { isExcludedLegacyFormField } from "@/lib/fieldConstants";
+import { loadCachedDirectory } from "@/lib/offlineCache";
 import {
   normalizeFarmerRow,
   normalizeRetailerRow,
@@ -23,11 +24,22 @@ export function getVillageTehsil(
   return String(village.tehsil || village.taluka || "").trim();
 }
 
+export function normalizeVillageScope(
+  scope: string | null | undefined
+): "farmer" | "retailer" {
+  return String(scope ?? "").trim().toLowerCase() === "retailer"
+    ? "retailer"
+    : "farmer";
+}
+
 export async function fetchFieldVillages(
   companyId: string,
-  assignedEmpId?: string
+  assignedEmpId?: string,
+  scope?: "farmer" | "retailer"
 ): Promise<VillageBeat[]> {
   const supabase = getSupabaseClient();
+  const colsFull =
+    "id, company_id, region_name, district, taluka, tehsil, village_name, rabi_corn_potential_kg, kharif_corn_potential_kg, lat, lng, center_lat, center_lng, scope, assigned_emp_id, beat_day";
   const colsExtended =
     "id, company_id, region_name, district, taluka, tehsil, village_name, rabi_corn_potential_kg, kharif_corn_potential_kg, lat, lng, assigned_emp_id, beat_day";
   const colsBase =
@@ -49,17 +61,30 @@ export async function fetchFieldVillages(
       .order("district", { ascending: true });
   };
 
-  const primary = await runQuery(colsExtended);
-  if (!primary.error) {
-    return (primary.data ?? []) as unknown as VillageBeat[];
+  let rows: VillageBeat[] = [];
+  const fullRes = await runQuery(colsFull);
+  if (!fullRes.error) {
+    rows = (fullRes.data ?? []) as unknown as VillageBeat[];
+  } else {
+    const primary = await runQuery(colsExtended);
+    if (!primary.error) {
+      rows = (primary.data ?? []) as unknown as VillageBeat[];
+    } else {
+      const fallback = await runQuery(colsBase);
+      if (fallback.error) {
+        throw new Error(`Failed to load villages: ${fallback.error.message}`);
+      }
+      rows = (fallback.data ?? []) as unknown as VillageBeat[];
+    }
   }
 
-  const fallback = await runQuery(colsBase);
-  if (fallback.error) {
-    throw new Error(`Failed to load villages: ${fallback.error.message}`);
-  }
+  const normalized = rows.map((v) => ({
+    ...v,
+    scope: normalizeVillageScope(v.scope),
+  }));
 
-  return (fallback.data ?? []) as unknown as VillageBeat[];
+  if (!scope) return normalized;
+  return normalized.filter((v) => normalizeVillageScope(v.scope) === scope);
 }
 
 export interface AddFieldVillageInput {
@@ -72,13 +97,44 @@ export interface AddFieldVillageInput {
   kharifCornPotentialKg: number;
   lat: number | null;
   lng: number | null;
+  scope?: "farmer" | "retailer";
+}
+
+function parseAddedVillageResponse(data: unknown): VillageBeat | null {
+  if (Array.isArray(data) && data[0] && typeof data[0] === "object") {
+    return data[0] as VillageBeat;
+  }
+  if (data && typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.error === "string" && obj.error.trim()) {
+      throw new Error(obj.error.trim());
+    }
+    if (obj.village && typeof obj.village === "object") {
+      return obj.village as VillageBeat;
+    }
+    if ("id" in obj && "village_name" in obj) {
+      return data as VillageBeat;
+    }
+  }
+  return null;
 }
 
 export async function addFieldVillage(
   input: AddFieldVillageInput
 ): Promise<VillageBeat> {
   const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc("add_field_village", {
+  const targetScope: "farmer" | "retailer" =
+    input.scope === "retailer" ? "retailer" : "farmer";
+  const safeLat =
+    typeof input.lat === "number" && Number.isFinite(input.lat)
+      ? input.lat
+      : null;
+  const safeLng =
+    typeof input.lng === "number" && Number.isFinite(input.lng)
+      ? input.lng
+      : null;
+
+  const baseParams = {
     p_company_id: input.companyId,
     p_emp_id: input.empId,
     p_region: REGION_NAME,
@@ -87,34 +143,108 @@ export async function addFieldVillage(
     p_village_name: input.villageName.trim(),
     p_rabi_corn_potential_kg: Number(input.rabiCornPotentialKg),
     p_kharif_corn_potential_kg: Number(input.kharifCornPotentialKg),
-    p_lat: input.lat,
-    p_lng: input.lng,
-  });
+    p_lat: safeLat,
+    p_lng: safeLng,
+  };
 
-  if (error) {
-    throw new Error(error.message || "Failed to add new village.");
-  }
+  // Attempt 1: updated RPC with nullable center_lat/center_lng + scope
+  const extendedParams = {
+    ...baseParams,
+    p_scope: targetScope,
+    p_center_lat: safeLat,
+    p_center_lng: safeLng,
+  };
 
-  let village: VillageBeat | null = null;
-  if (Array.isArray(data) && data[0] && typeof data[0] === "object") {
-    village = data[0] as VillageBeat;
-  } else if (data && typeof data === "object") {
-    const obj = data as Record<string, unknown>;
-    if (typeof obj.error === "string" && obj.error.trim()) {
-      throw new Error(obj.error.trim());
+  const extendedRes = await supabase.rpc("add_field_village", extendedParams);
+  if (!extendedRes.error) {
+    const village = parseAddedVillageResponse(extendedRes.data);
+    if (village) {
+      return {
+        ...village,
+        scope: normalizeVillageScope(village.scope ?? targetScope),
+      };
     }
-    if (obj.village && typeof obj.village === "object") {
-      village = obj.village as VillageBeat;
-    } else if ("id" in obj && "village_name" in obj) {
-      village = data as VillageBeat;
+  }
+
+  // Attempt 2: legacy RPC signature without p_scope / p_center_lat / p_center_lng
+  const legacyRes = await supabase.rpc("add_field_village", baseParams);
+  if (!legacyRes.error) {
+    const village = parseAddedVillageResponse(legacyRes.data);
+    if (village) {
+      // Best-effort update for scope & center coordinates on the saved row
+      const patchPayload: Partial<VillageBeat> = { scope: targetScope };
+      if (safeLat !== null) patchPayload.center_lat = safeLat;
+      if (safeLng !== null) patchPayload.center_lng = safeLng;
+      try {
+        await supabase
+          .from("villages_beat")
+          .update(patchPayload)
+          .eq("id", village.id);
+      } catch {
+        // Ignore if columns not yet added via SQL migration
+      }
+      return {
+        ...village,
+        scope: targetScope,
+        center_lat: safeLat ?? village.center_lat ?? null,
+        center_lng: safeLng ?? village.center_lng ?? null,
+      };
     }
   }
 
-  if (!village) {
-    throw new Error("Village was saved but could not be read back from the server.");
+  // Attempt 3: direct insert fallback (handles missing RPC or center_lat/center_lng constraint)
+  const insertBase: Partial<VillageBeat> = {
+    company_id: input.companyId,
+    region_name: REGION_NAME,
+    district: input.district.trim(),
+    taluka: input.tehsil.trim(),
+    village_name: input.villageName.trim(),
+    lat: safeLat,
+    lng: safeLng,
+    assigned_emp_id: input.empId,
+  };
+  const insertWithNewCols: Partial<VillageBeat> = {
+    ...insertBase,
+    tehsil: input.tehsil.trim(),
+    rabi_corn_potential_kg: Number(input.rabiCornPotentialKg),
+    kharif_corn_potential_kg: Number(input.kharifCornPotentialKg),
+    scope: targetScope,
+    ...(safeLat !== null ? { center_lat: safeLat } : {}),
+    ...(safeLng !== null ? { center_lng: safeLng } : {}),
+  };
+
+  const directFull = await supabase
+    .from("villages_beat")
+    .insert(insertWithNewCols)
+    .select("*")
+    .single();
+  if (!directFull.error && directFull.data) {
+    const v = directFull.data as unknown as VillageBeat;
+    return { ...v, scope: normalizeVillageScope(v.scope ?? targetScope) };
   }
 
-  return village;
+  const directMinimal = await supabase
+    .from("villages_beat")
+    .insert({
+      ...insertBase,
+      ...(safeLat !== null ? { center_lat: safeLat } : {}),
+      ...(safeLng !== null ? { center_lng: safeLng } : {}),
+    })
+    .select("*")
+    .single();
+
+  if (!directMinimal.error && directMinimal.data) {
+    const v = directMinimal.data as unknown as VillageBeat;
+    return { ...v, scope: targetScope };
+  }
+
+  const errMsg =
+    extendedRes.error?.message ||
+    legacyRes.error?.message ||
+    directFull.error?.message ||
+    directMinimal.error?.message ||
+    "Failed to add new village.";
+  throw new Error(errMsg);
 }
 
 function normName(value: string | null | undefined): string {
@@ -450,6 +580,8 @@ export interface SaveRetailerInput {
   place: string;
   villageId: string;
   kh27SalesPlan?: string | null;
+  rabiPotentialKg?: number | null;
+  kharifPotentialKg?: number | null;
 }
 
 export async function upsertRetailerRecord(
@@ -457,13 +589,25 @@ export async function upsertRetailerRecord(
 ): Promise<Retailer> {
   const supabase = getSupabaseClient();
 
+  const buildPotentialFields = (): Partial<Retailer> => {
+    const extra: Partial<Retailer> = {};
+    if (
+      typeof input.rabiPotentialKg === "number" &&
+      Number.isFinite(input.rabiPotentialKg)
+    ) {
+      extra.rabi_potential_kg = input.rabiPotentialKg;
+    }
+    if (
+      typeof input.kharifPotentialKg === "number" &&
+      Number.isFinite(input.kharifPotentialKg)
+    ) {
+      extra.kharif_potential_kg = input.kharifPotentialKg;
+    }
+    return extra;
+  };
+
   if (input.existingId) {
-    const updatePayload: {
-      firm_name: string;
-      place: string | null;
-      village_id: string;
-      kh27_sales_plan?: string | null;
-    } = {
+    const updatePayload: Partial<Retailer> = {
       firm_name: input.firmName.trim(),
       place: input.place.trim() || null,
       village_id: input.villageId,
@@ -473,36 +617,123 @@ export async function upsertRetailerRecord(
       updatePayload.kh27_sales_plan = input.kh27SalesPlan;
     }
 
+    const potFields = buildPotentialFields();
+    if (Object.keys(potFields).length > 0) {
+      const withPot = await supabase
+        .from("retailers")
+        .update({ ...updatePayload, ...potFields })
+        .eq("id", input.existingId)
+        .select("*")
+        .single();
+      if (!withPot.error && withPot.data) {
+        return normalizeRetailerRow(withPot.data);
+      }
+    }
+
     const { data, error } = await supabase
       .from("retailers")
       .update(updatePayload)
       .eq("id", input.existingId)
-      .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
+      .select("*")
       .single();
 
     if (error) {
       throw new Error(`Retailer update failed: ${error.message}`);
     }
-    return data as Retailer;
+    return normalizeRetailerRow(data);
+  }
+
+  const insertBase: Partial<Retailer> = {
+    company_id: input.companyId,
+    mobile: input.mobile,
+    firm_name: input.firmName.trim(),
+    place: input.place.trim() || null,
+    village_id: input.villageId,
+    kh27_sales_plan: input.kh27SalesPlan ?? null,
+  };
+
+  const potFields = buildPotentialFields();
+  if (Object.keys(potFields).length > 0) {
+    const withPot = await supabase
+      .from("retailers")
+      .insert({ ...insertBase, ...potFields })
+      .select("*")
+      .single();
+    if (!withPot.error && withPot.data) {
+      return normalizeRetailerRow(withPot.data);
+    }
   }
 
   const { data, error } = await supabase
     .from("retailers")
-    .insert({
-      company_id: input.companyId,
-      mobile: input.mobile,
-      firm_name: input.firmName.trim(),
-      place: input.place.trim() || null,
-      village_id: input.villageId,
-      kh27_sales_plan: input.kh27SalesPlan ?? null,
-    })
-    .select("id, company_id, mobile, firm_name, place, village_id, kh27_sales_plan, survey_count, last_visited_at")
+    .insert(insertBase)
+    .select("*")
     .single();
 
   if (error) {
     throw new Error(`Retailer save failed: ${error.message}`);
   }
-  return data as Retailer;
+  return normalizeRetailerRow(data);
+}
+
+export interface LatestActivityWithEmployee {
+  activity: Activity;
+  empName: string | null;
+}
+
+/**
+ * Fetches the most recent activity record for a scanned retailer mobile/id
+ * along with the visiting employee's name for repeat-visit history display.
+ */
+export async function fetchLatestRetailerActivity(
+  companyId: string,
+  mobile: string,
+  retailerId?: string | null
+): Promise<LatestActivityWithEmployee | null> {
+  const supabase = getSupabaseClient();
+  const colsWithCreatedAt =
+    "id, company_id, emp_id, village_id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, custom_responses_json, gps_lat, gps_lng, gps_verified, point_awarded, activity_date, created_at";
+  const colsBase =
+    "id, company_id, emp_id, village_id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, custom_responses_json, gps_lat, gps_lng, gps_verified, point_awarded, activity_date";
+
+  const fetchRow = async (cols: string, orderCol: string) => {
+    let q = supabase.from("activities").select(cols).eq("company_id", companyId);
+    if (retailerId && mobile) {
+      q = q.or(`subject_mobile.eq.${mobile},retailer_id.eq.${retailerId}`);
+    } else if (retailerId) {
+      q = q.eq("retailer_id", retailerId);
+    } else {
+      q = q.eq("subject_mobile", mobile);
+    }
+    return q.order(orderCol, { ascending: false }).limit(1).maybeSingle();
+  };
+
+  let row: Activity | null = null;
+  const primary = await fetchRow(colsWithCreatedAt, "created_at");
+  if (!primary.error) {
+    row = (primary.data as unknown as Activity | null) ?? null;
+  } else {
+    const fallback = await fetchRow(colsBase, "activity_date");
+    if (!fallback.error) {
+      row = (fallback.data as unknown as Activity | null) ?? null;
+    }
+  }
+
+  if (!row) return null;
+
+  let empName: string | null = null;
+  if (row.emp_id) {
+    const { data: empRow } = await supabase
+      .from("employees")
+      .select("name")
+      .eq("id", row.emp_id)
+      .maybeSingle();
+    if (empRow && typeof empRow.name === "string" && empRow.name.trim()) {
+      empName = empRow.name.trim();
+    }
+  }
+
+  return { activity: row, empName };
 }
 
 /**
@@ -758,7 +989,7 @@ export async function fetchEmployeeDashboardData(
     if (typeLower.includes("retailer")) {
       appRetailerVisits += 1;
       if (mob) appRetailerByMobile.set(mob, (appRetailerByMobile.get(mob) ?? 0) + 1);
-    } else if (typeLower.includes("demo")) {
+    } else if (typeLower.includes("demo") || typeLower.includes("collection")) {
       demoVisits += 1;
     } else if (typeLower.includes("presa")) {
       presaCount += 1;
@@ -966,4 +1197,391 @@ export async function fetchMpsrLeaderboard(companyId: string): Promise<Employee[
   }
 
   return (data ?? []) as Employee[];
+}
+
+export type DrilldownCategory = "farmers" | "retailers" | "demo" | "presa_posa";
+
+export interface FarmerDrilldownRow {
+  id: string;
+  name: string;
+  mobile: string;
+  villageName: string;
+  district: string;
+  isLgUser: boolean;
+  kh26Pkts: number;
+  kh27PlannedPkts: number;
+  visits: number;
+}
+
+export interface RetailerDrilldownRow {
+  id: string;
+  firmName: string;
+  mobile: string;
+  place: string;
+  taluka: string;
+  distributor: string;
+  kh27SalesPlan: string;
+  counterPotentialKg: number | null;
+  kh26SalesKg: number | null;
+  visits: number;
+}
+
+export interface DemoDrilldownRow {
+  id: string;
+  title: string;
+  villageName: string;
+  hybridName: string;
+  activityDate: string;
+  remarks: string;
+}
+
+export interface PresaPosaDrilldownRow {
+  id: string;
+  campaign: "PRESA" | "POSA";
+  title: string;
+  mobile: string;
+  villageName: string;
+  activityDate: string;
+}
+
+export interface ActivityDrilldownData {
+  farmers: FarmerDrilldownRow[];
+  retailers: RetailerDrilldownRow[];
+  demo: DemoDrilldownRow[];
+  presaPosa: PresaPosaDrilldownRow[];
+  fromCache: boolean;
+}
+
+function readJsonStr(obj: unknown, keys: string[]): string {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+  const rec = obj as Record<string, unknown>;
+  for (const key of keys) {
+    const val = rec[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return "";
+}
+
+export async function fetchActivityDrilldownData(
+  companyId: string,
+  empId: string,
+  villages: VillageBeat[],
+  isOnline: boolean
+): Promise<ActivityDrilldownData> {
+  type DrilldownActivityRow = {
+    id: string;
+    activity_type: string;
+    sub_type: string | null;
+    hybrid_name: string | null;
+    farmer_id: string | null;
+    retailer_id: string | null;
+    subject_mobile: string | null;
+    village_id: string | null;
+    custom_responses_json: Json;
+    activity_date: string;
+  };
+
+  let fromCache = false;
+  let allFarmers: Farmer[] = [];
+  let allRetailers: Retailer[] = [];
+  let activities: DrilldownActivityRow[] = [];
+
+  if (isOnline) {
+    try {
+      const supabase = getSupabaseClient();
+      const [actList, farmersList, retailersList] = await Promise.all([
+        (async () => {
+          const list: DrilldownActivityRow[] = [];
+          const pageSize = 1000;
+          const maxRows = 10000;
+          for (let offset = 0; offset < maxRows; offset += pageSize) {
+            const { data, error } = await supabase
+              .from("activities")
+              .select(
+                "id, activity_type, sub_type, hybrid_name, farmer_id, retailer_id, subject_mobile, village_id, custom_responses_json, activity_date"
+              )
+              .eq("company_id", companyId)
+              .eq("emp_id", empId)
+              .order("activity_date", { ascending: false })
+              .range(offset, offset + pageSize - 1);
+            if (error) throw new Error(error.message);
+            const batch = (data ?? []) as DrilldownActivityRow[];
+            list.push(...batch);
+            if (batch.length < pageSize) break;
+          }
+          return list;
+        })(),
+        fetchCompanyFarmersPaginated(companyId),
+        fetchCompanyRetailersPaginated(companyId),
+      ]);
+      activities = actList;
+      allFarmers = farmersList;
+      allRetailers = retailersList;
+    } catch {
+      const cached = loadCachedDirectory(companyId, empId);
+      if (cached) {
+        fromCache = true;
+        allFarmers = cached.farmers.map(normalizeFarmerRow);
+        allRetailers = cached.retailers.map(normalizeRetailerRow);
+      }
+    }
+  } else {
+    const cached = loadCachedDirectory(companyId, empId);
+    if (cached) {
+      fromCache = true;
+      allFarmers = cached.farmers.map(normalizeFarmerRow);
+      allRetailers = cached.retailers.map(normalizeRetailerRow);
+    }
+  }
+
+  const assignedVillageIds = new Set(villages.map((v) => v.id).filter(Boolean));
+  const villageById = new Map(villages.map((v) => [v.id, v]));
+  const villageIdsByName = new Map<string, string[]>();
+  const villageByName = new Map<string, VillageBeat>();
+
+  for (const v of villages) {
+    const key = normName(v.village_name);
+    if (!key) continue;
+    const list = villageIdsByName.get(key) ?? [];
+    list.push(v.id);
+    villageIdsByName.set(key, list);
+    if (!villageByName.has(key)) villageByName.set(key, v);
+  }
+
+  const farmerById = new Map(allFarmers.map((f) => [f.id, f]));
+  const retailerById = new Map(allRetailers.map((r) => [r.id, r]));
+
+  const appFarmerByMobile = new Map<string, number>();
+  const appRetailerByMobile = new Map<string, number>();
+  const farmerActivityByMobile = new Map<string, DrilldownActivityRow>();
+  const retailerActivityByMobile = new Map<string, DrilldownActivityRow>();
+
+  const demo: DemoDrilldownRow[] = [];
+  const presaPosa: PresaPosaDrilldownRow[] = [];
+
+  for (const a of activities) {
+    const typeLower = String(a.activity_type ?? "").trim().toLowerCase();
+    const mob = normMobile10(a.subject_mobile);
+    const villageObj = a.village_id ? villageById.get(a.village_id) : undefined;
+    const villageName =
+      villageObj?.village_name ||
+      readJsonStr(a.custom_responses_json, ["village_name", "village"]) ||
+      "—";
+
+    if (typeLower.includes("retailer")) {
+      if (mob) {
+        appRetailerByMobile.set(mob, (appRetailerByMobile.get(mob) ?? 0) + 1);
+        if (!retailerActivityByMobile.has(mob)) retailerActivityByMobile.set(mob, a);
+      }
+    } else if (typeLower.includes("demo") || typeLower.includes("collection")) {
+      const linkedFarmer = a.farmer_id ? farmerById.get(a.farmer_id) : undefined;
+      const title =
+        linkedFarmer?.name ||
+        readJsonStr(a.custom_responses_json, [
+          "plot_name",
+          "farmer_name",
+          "name",
+        ]) ||
+        a.sub_type ||
+        a.hybrid_name ||
+        "Demo Plot";
+      const remarks =
+        readJsonStr(a.custom_responses_json, [
+          "remarks",
+          "notes",
+          "status",
+          "observation",
+        ]) ||
+        a.sub_type ||
+        "";
+      demo.push({
+        id: a.id,
+        title,
+        villageName: villageName || linkedFarmer?.village_name || "—",
+        hybridName:
+          a.hybrid_name ||
+          readJsonStr(a.custom_responses_json, ["hybrid_name", "hybrid"]) ||
+          "—",
+        activityDate: a.activity_date,
+        remarks,
+      });
+    } else if (typeLower.includes("presa") || typeLower.includes("posa")) {
+      const campaign: "PRESA" | "POSA" = typeLower.includes("posa")
+        ? "POSA"
+        : "PRESA";
+      const linkedFarmer = a.farmer_id ? farmerById.get(a.farmer_id) : undefined;
+      const title =
+        readJsonStr(a.custom_responses_json, [
+          "host_farmer_name",
+          "group_name",
+          "farmer_name",
+          "meeting_type",
+        ]) ||
+        linkedFarmer?.name ||
+        a.sub_type ||
+        a.hybrid_name ||
+        campaign;
+      const mobile =
+        readJsonStr(a.custom_responses_json, ["host_farmer_mobile"]) ||
+        normMobile10(a.subject_mobile) ||
+        "";
+      presaPosa.push({
+        id: a.id,
+        campaign,
+        title,
+        mobile,
+        villageName,
+        activityDate: a.activity_date,
+      });
+    } else if (typeLower.includes("farmer")) {
+      if (mob) {
+        appFarmerByMobile.set(mob, (appFarmerByMobile.get(mob) ?? 0) + 1);
+        if (!farmerActivityByMobile.has(mob)) farmerActivityByMobile.set(mob, a);
+      }
+    }
+  }
+
+  // Scope & merge farmers
+  const seenFarmerMobiles = new Set<string>();
+  const farmers: FarmerDrilldownRow[] = [];
+
+  for (const f of allFarmers) {
+    const inScope =
+      (f.emp_id && f.emp_id === empId) ||
+      (f.village_id && assignedVillageIds.has(f.village_id)) ||
+      (f.village_name && villageIdsByName.has(normName(f.village_name)));
+    if (!inScope) continue;
+
+    const mob = normMobile10(f.mobile);
+    if (mob) seenFarmerMobiles.add(mob);
+
+    const matchedVillage =
+      (f.village_id ? villageById.get(f.village_id) : undefined) ||
+      (f.village_name ? villageByName.get(normName(f.village_name)) : undefined);
+    const appCnt = mob ? (appFarmerByMobile.get(mob) ?? 0) : 0;
+    const rawCnt = Math.max(0, Number(f.survey_count ?? 0));
+    const visits = Math.max(rawCnt, appCnt);
+    const isLgUser =
+      f.is_lg_user === true ||
+      String(f.user_status ?? "").toLowerCase() === "user farmer" ||
+      Number(f.kh26_pkts ?? 0) > 0;
+
+    farmers.push({
+      id: f.id,
+      name: f.name || "Farmer",
+      mobile: mob || String(f.mobile ?? "").trim(),
+      villageName: f.village_name || matchedVillage?.village_name || "—",
+      district: f.district || matchedVillage?.district || "",
+      isLgUser,
+      kh26Pkts: Math.max(0, Number(f.kh26_pkts ?? 0)),
+      kh27PlannedPkts: Math.max(0, Number(f.kh27_planned_pkts ?? 0)),
+      visits,
+    });
+  }
+
+  // Include any farmer-visit activities whose mobile isn't in scoped farmers yet
+  for (const [mob, a] of farmerActivityByMobile.entries()) {
+    if (seenFarmerMobiles.has(mob)) continue;
+    const linked = a.farmer_id ? farmerById.get(a.farmer_id) : undefined;
+    const matchedVillage = a.village_id ? villageById.get(a.village_id) : undefined;
+    farmers.push({
+      id: `act-${a.id}`,
+      name:
+        linked?.name ||
+        readJsonStr(a.custom_responses_json, ["farmer_name", "name"]) ||
+        "Farmer",
+      mobile: mob,
+      villageName: matchedVillage?.village_name || linked?.village_name || "—",
+      district: matchedVillage?.district || linked?.district || "",
+      isLgUser:
+        linked?.is_lg_user === true ||
+        String(linked?.user_status ?? "").toLowerCase() === "user farmer" ||
+        Number(linked?.kh26_pkts ?? 0) > 0,
+      kh26Pkts: Math.max(0, Number(linked?.kh26_pkts ?? 0)),
+      kh27PlannedPkts: Math.max(0, Number(linked?.kh27_planned_pkts ?? 0)),
+      visits: appFarmerByMobile.get(mob) ?? 1,
+    });
+  }
+
+  farmers.sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name));
+
+  // Scope & merge retailers
+  const seenRetailerMobiles = new Set<string>();
+  const retailers: RetailerDrilldownRow[] = [];
+
+  for (const r of allRetailers) {
+    const inScope =
+      (r.emp_id && r.emp_id === empId) ||
+      (r.village_id && assignedVillageIds.has(r.village_id)) ||
+      (r.place && villageIdsByName.has(normName(r.place)));
+    if (!inScope) continue;
+
+    const mob = normMobile10(r.mobile);
+    if (mob) seenRetailerMobiles.add(mob);
+
+    const matchedVillage =
+      (r.village_id ? villageById.get(r.village_id) : undefined) ||
+      (r.place ? villageByName.get(normName(r.place)) : undefined);
+    const appCnt = mob ? (appRetailerByMobile.get(mob) ?? 0) : 0;
+    const rawCnt = Math.max(0, Number(r.survey_count ?? 0));
+    const visits = Math.max(rawCnt, appCnt);
+
+    retailers.push({
+      id: r.id,
+      firmName: r.firm_name || "Retailer",
+      mobile: mob || String(r.mobile ?? "").trim(),
+      place: r.place || matchedVillage?.village_name || "—",
+      taluka: r.taluka || getVillageTehsil(matchedVillage) || "",
+      distributor: r.distributor || "",
+      kh27SalesPlan:
+        r.kh27_sales_plan !== null && r.kh27_sales_plan !== undefined
+          ? String(r.kh27_sales_plan).trim()
+          : "",
+      counterPotentialKg:
+        typeof r.counter_potential_kg === "number" ? r.counter_potential_kg : null,
+      kh26SalesKg: typeof r.kh26_sales_kg === "number" ? r.kh26_sales_kg : null,
+      visits,
+    });
+  }
+
+  // Include any retailer-visit activities whose mobile isn't in scoped retailers yet
+  for (const [mob, a] of retailerActivityByMobile.entries()) {
+    if (seenRetailerMobiles.has(mob)) continue;
+    const linked = a.retailer_id ? retailerById.get(a.retailer_id) : undefined;
+    const matchedVillage = a.village_id ? villageById.get(a.village_id) : undefined;
+    retailers.push({
+      id: `act-${a.id}`,
+      firmName:
+        linked?.firm_name ||
+        readJsonStr(a.custom_responses_json, ["firm_name", "name"]) ||
+        "Retailer",
+      mobile: mob,
+      place: linked?.place || matchedVillage?.village_name || "—",
+      taluka: linked?.taluka || getVillageTehsil(matchedVillage) || "",
+      distributor: linked?.distributor || "",
+      kh27SalesPlan:
+        linked?.kh27_sales_plan !== null && linked?.kh27_sales_plan !== undefined
+          ? String(linked.kh27_sales_plan).trim()
+          : "",
+      counterPotentialKg:
+        typeof linked?.counter_potential_kg === "number"
+          ? linked.counter_potential_kg
+          : null,
+      kh26SalesKg:
+        typeof linked?.kh26_sales_kg === "number" ? linked.kh26_sales_kg : null,
+      visits: appRetailerByMobile.get(mob) ?? 1,
+    });
+  }
+
+  retailers.sort(
+    (a, b) => b.visits - a.visits || a.firmName.localeCompare(b.firmName)
+  );
+
+  return {
+    farmers,
+    retailers,
+    demo,
+    presaPosa,
+    fromCache,
+  };
 }

@@ -75,6 +75,9 @@ export function normalizeRetailerRow(raw: unknown): Retailer {
     ""
   ).trim();
   const district = nonEmptyString(row.district);
+  const taluka = nonEmptyString(row.taluka) || nonEmptyString(row.tehsil);
+  const distributor =
+    nonEmptyString(row.distributor) || nonEmptyString(row.distributor_name);
   const empId =
     nonEmptyString(row.emp_id) || nonEmptyString(row.assigned_emp_id) || null;
 
@@ -85,6 +88,8 @@ export function normalizeRetailerRow(raw: unknown): Retailer {
     mobile: String(row.mobile ?? "").trim(),
     firm_name: firmName,
     place: place || null,
+    taluka: taluka || null,
+    distributor: distributor || null,
     district: district || null,
     village_id: nonEmptyString(row.village_id) || null,
     kh27_sales_plan:
@@ -92,6 +97,9 @@ export function normalizeRetailerRow(raw: unknown): Retailer {
         ? (row.kh27_sales_plan as string | number)
         : null,
     counter_potential_kg: toNumberOrNull(row.counter_potential_kg),
+    rabi_potential_kg: toNumberOrNull(row.rabi_potential_kg),
+    kharif_potential_kg: toNumberOrNull(row.kharif_potential_kg),
+    kh26_sales_kg: toNumberOrNull(row.kh26_sales_kg),
     survey_count: Number(row.survey_count || 0),
     last_visited_at: nonEmptyString(row.last_visited_at) || null,
   };

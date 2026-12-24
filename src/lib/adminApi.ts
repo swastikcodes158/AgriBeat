@@ -1,5 +1,6 @@
 import type {
   Activity,
+  CompanyPosition,
   Employee,
   Farmer,
   FormField,
@@ -8,6 +9,14 @@ import type {
   VillageBeat,
 } from "@/types/database";
 
+export interface AdminPermissions {
+  canEditHierarchy: boolean;
+  isCompanyRootAdmin: boolean;
+  currentPositionId: string | null;
+  currentPositionName: string | null;
+  downlineCount: number;
+}
+
 export interface AdminDataset {
   employees: Employee[];
   villages: VillageBeat[];
@@ -15,6 +24,11 @@ export interface AdminDataset {
   retailers: Retailer[];
   activities: Activity[];
   hasCreatedAtAudit: boolean;
+  positions: CompanyPosition[];
+  positionsTableAvailable: boolean;
+  formFields?: FormField[];
+  hasFormSegmentColumn?: boolean;
+  permissions: AdminPermissions;
 }
 
 async function apiRequest<T>(
@@ -46,14 +60,19 @@ async function apiRequest<T>(
 export async function fetchAdminDataset(companyId: string): Promise<AdminDataset> {
   // companyId is kept in signature for caller compatibility; server derives company_id from verified cookie
   void companyId;
-  return apiRequest<AdminDataset>("/api/admin/dataset", { method: "GET" });
+  return apiRequest<AdminDataset>("/api/admin/dataset", {
+    method: "GET",
+    cache: "no-store",
+  });
 }
 
 export async function updateEmployeeHierarchy(
   empId: string,
   updates: {
+    name?: string;
     manager_id: string | null;
     designation: string;
+    position_id?: string | null;
     territory_name: string | null;
   }
 ): Promise<Employee> {
@@ -65,6 +84,50 @@ export async function updateEmployeeHierarchy(
     }
   );
   return res.employee;
+}
+
+// ---------- Custom Position Builder CRUD ----------
+
+export async function createCompanyPosition(input: {
+  position_name: string;
+  rank_level: number;
+  can_edit_hierarchy: boolean;
+}): Promise<CompanyPosition> {
+  const res = await apiRequest<{ position: CompanyPosition }>(
+    "/api/admin/positions",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+  return res.position;
+}
+
+export async function updateCompanyPosition(
+  positionId: string,
+  input: Partial<{
+    position_name: string;
+    rank_level: number;
+    can_edit_hierarchy: boolean;
+  }>
+): Promise<CompanyPosition> {
+  const res = await apiRequest<{ position: CompanyPosition }>(
+    `/api/admin/positions/${encodeURIComponent(positionId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }
+  );
+  return res.position;
+}
+
+export async function deleteCompanyPosition(positionId: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>(
+    `/api/admin/positions/${encodeURIComponent(positionId)}`,
+    {
+      method: "DELETE",
+    }
+  );
 }
 
 export async function reassignVillagesToEmployee(
@@ -84,13 +147,31 @@ export async function reassignVillagesToEmployee(
 
 export async function updateEmployeeAccessStatus(
   empId: string,
-  status: "active" | "blocked" | "pending" | "expired"
+  status: "active" | "blocked" | "pending" | "rejected" | "expired",
+  options?: { rejectionReason?: string }
 ): Promise<void> {
   await apiRequest<{ ok: boolean }>(
     `/api/admin/employees/${encodeURIComponent(empId)}/status`,
     {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(options?.rejectionReason
+          ? { rejection_reason: options.rejectionReason }
+          : {}),
+      }),
+    }
+  );
+}
+
+/**
+ * Releases an employee's single-device lock so they can log in on a replacement phone.
+ */
+export async function resetEmployeeDeviceLock(empId: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>(
+    `/api/admin/employees/${encodeURIComponent(empId)}/reset-device`,
+    {
+      method: "POST",
     }
   );
 }

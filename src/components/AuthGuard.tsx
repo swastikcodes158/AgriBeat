@@ -7,8 +7,11 @@ import {
   clearServerSessionCookie,
   clearSession,
   readSession,
+  releaseCurrentDeviceLock,
+  verifyActiveDeviceLock,
   verifyStoredSession,
 } from "@/lib/auth";
+import { setDeviceResetNotice } from "@/lib/deviceLock";
 import {
   clearAuthSnapshot,
   isLikelyNetworkError,
@@ -112,8 +115,23 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
         return;
       }
 
-      if (result.kind === "gate") {
-        // Immediately sign out revoked/terminated/blocked/expired users and redirect to /
+      if (result.kind === "gate" || result.kind === "device_locked") {
+        // Immediately sign out revoked/terminated/blocked/expired/locked users and redirect to /
+        if (result.kind === "device_locked") {
+          setDeviceResetNotice(result.message);
+        }
+        clearSession();
+        clearAuthSnapshot();
+        await clearServerSessionCookie();
+        setState({ status: "unauthenticated" });
+        router.replace("/");
+        return;
+      }
+
+      // Single-Device Lock Verification: ensure this device still owns active_device_id
+      const deviceCheck = await verifyActiveDeviceLock();
+      if (!deviceCheck.valid) {
+        setDeviceResetNotice("Session ended because device lock was reset.");
         clearSession();
         clearAuthSnapshot();
         await clearServerSessionCookie();
@@ -148,11 +166,18 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
   }, [runCheck]);
 
   function handleLogout() {
-    clearSession();
-    clearAuthSnapshot();
-    void clearServerSessionCookie().finally(() => {
-      router.replace("/");
-    });
+    // Release single-device lock BEFORE clearing localStorage & cookie
+    void releaseCurrentDeviceLock()
+      .catch(() => {
+        // best effort
+      })
+      .finally(() => {
+        clearSession();
+        clearAuthSnapshot();
+        void clearServerSessionCookie().finally(() => {
+          router.replace("/");
+        });
+      });
   }
 
   if (state.status === "loading" || state.status === "unauthenticated") {

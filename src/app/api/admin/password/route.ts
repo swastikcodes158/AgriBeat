@@ -10,7 +10,9 @@ const MIN_PASSWORD_LENGTH = 8;
  * `p_actor_id` is ALWAYS derived from the verified HttpOnly session cookie.
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request, {
+    requireHierarchyEditor: true,
+  });
   if (!auth.ok) return auth.response;
 
   try {

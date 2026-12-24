@@ -20,6 +20,8 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => null)) as {
       mobile?: unknown;
       password?: unknown;
+      deviceId?: unknown;
+      deviceInfo?: unknown;
     } | null;
 
     const cleanMobile = normalizeMobileInput(
@@ -27,6 +29,14 @@ export async function POST(request: NextRequest) {
     );
     const cleanPassword =
       typeof body?.password === "string" ? body.password.trim() : "";
+    const deviceId =
+      typeof body?.deviceId === "string" && body.deviceId.trim().length > 0
+        ? body.deviceId.trim()
+        : "";
+    const deviceInfo =
+      typeof body?.deviceInfo === "string" && body.deviceInfo.trim().length > 0
+        ? body.deviceInfo.trim().slice(0, 120)
+        : "Unknown Device";
 
     if (!isValidMobile(cleanMobile)) {
       return NextResponse.json(
@@ -141,6 +151,80 @@ export async function POST(request: NextRequest) {
         }),
         secure
       );
+    }
+
+    // Strict Single-Device Lock: claim lock via Supabase RPC before issuing session cookie
+    if (deviceId) {
+      const lockRes = await supabase.rpc("claim_employee_device_lock", {
+        p_emp_id: fullEmployee.id,
+        p_device_id: deviceId,
+        p_device_info: deviceInfo,
+      });
+
+      if (!lockRes.error && lockRes.data) {
+        const raw = Array.isArray(lockRes.data)
+          ? lockRes.data[0]
+          : lockRes.data;
+        if (raw && typeof raw === "object") {
+          const lockObj = raw as Record<string, unknown>;
+          const allowed = lockObj.allowed;
+          const reason = String(lockObj.reason ?? "").trim();
+          const lockedDeviceInfo = String(
+            lockObj.device_info ?? lockObj.active_device_info ?? "Another Device"
+          ).trim();
+
+          if (
+            allowed === false &&
+            (reason === "ALREADY_LOGGED_IN_OTHER_DEVICE" || !reason)
+          ) {
+            return clearSessionCookieOnResponse(
+              NextResponse.json(
+                {
+                  error: `This account is currently logged in on another phone (${lockedDeviceInfo}). To log in here, please log out from the previous device first (or contact your Admin to reset your device lock).`,
+                  code: "ALREADY_LOGGED_IN_OTHER_DEVICE",
+                  deviceInfo: lockedDeviceInfo,
+                },
+                { status: 409 }
+              ),
+              secure
+            );
+          }
+
+          if (allowed === false) {
+            return clearSessionCookieOnResponse(
+              NextResponse.json(
+                {
+                  error:
+                    reason ||
+                    "Unable to claim device lock for this account. Contact your Admin.",
+                },
+                { status: 409 }
+              ),
+              secure
+            );
+          }
+        }
+      } else if (lockRes.error) {
+        const msg = lockRes.error.message.toLowerCase();
+        const isMissingFn =
+          msg.includes("could not find the function") ||
+          msg.includes("does not exist");
+        if (!isMissingFn) {
+          return clearSessionCookieOnResponse(
+            NextResponse.json(
+              { error: `Device lock check failed: ${lockRes.error.message}` },
+              { status: 500 }
+            ),
+            secure
+          );
+        }
+      }
+
+      fullEmployee = {
+        ...fullEmployee,
+        active_device_id: deviceId,
+        active_device_info: deviceInfo,
+      };
     }
 
     const response = NextResponse.json({

@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Award, Clock, KeyRound, LayoutDashboard, LogOut, Sprout } from "lucide-react";
+import {
+  Award,
+  Clock,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Pencil,
+  Sprout,
+} from "lucide-react";
 import { getTempDaysLeft } from "@/lib/adminConstants";
 import { t, type Lang } from "@/lib/i18n";
 import { canAccessAdminDashboard } from "@/lib/routing";
@@ -13,6 +21,7 @@ interface FieldHeaderProps {
   pointsPulse: boolean;
   lang: Lang;
   onChangeLang: (lang: Lang) => void;
+  onEditName: () => void;
   onChangePassword: () => void;
   onLogout: () => void;
 }
@@ -23,6 +32,7 @@ export function FieldHeader({
   pointsPulse,
   lang,
   onChangeLang,
+  onEditName,
   onChangePassword,
   onLogout,
 }: FieldHeaderProps) {
@@ -97,9 +107,10 @@ export function FieldHeader({
               onClick={onLogout}
               title={t(lang, "logout")}
               aria-label={t(lang, "logout")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 text-white ring-1 ring-white/20 transition hover:bg-white/25"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white/15 px-2 text-[11px] font-bold text-white ring-1 ring-white/25 transition hover:bg-red-500/80 active:scale-95"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span>{t(lang, "logout")}</span>
             </button>
           </div>
         </div>
@@ -111,6 +122,16 @@ export function FieldHeader({
               <p className="truncate text-[13px] font-bold leading-tight text-white">
                 {employee.name}
               </p>
+              <button
+                type="button"
+                onClick={onEditName}
+                title={lang === "hi" ? "नाम बदलें" : "Edit Name"}
+                aria-label={lang === "hi" ? "नाम बदलें" : "Edit Name"}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-50 ring-1 ring-white/25 transition hover:bg-white/25 active:scale-95"
+              >
+                <Pencil className="h-2.5 w-2.5" />
+                <span>{lang === "hi" ? "नाम बदलें" : "Edit Name"}</span>
+              </button>
               {(() => {
                 const isTemp = String(employee.employment_type ?? "")
                   .toLowerCase()
@@ -127,9 +148,12 @@ export function FieldHeader({
                 );
               })()}
             </div>
-            <p className="mt-0.5 truncate text-[11px] font-medium text-emerald-100/95">
-              {employee.designation} • {employee.region_name}
-              {employee.territory_name ? ` • ${employee.territory_name}` : ""}
+            <p className="mt-0.5 flex flex-wrap items-center gap-1 truncate text-[11px] font-medium text-emerald-100/95">
+              <span className="rounded bg-white/15 px-1.5 py-0 text-[10px] font-bold text-white">
+                {employee.designation}
+              </span>
+              <span>• {employee.region_name}</span>
+              {employee.territory_name ? <span>• {employee.territory_name}</span> : null}
             </p>
           </div>
 

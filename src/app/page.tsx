@@ -16,11 +16,18 @@ import {
 } from "lucide-react";
 import {
   MIN_PASSWORD_LENGTH,
+  clearServerSessionCookie,
+  clearSession,
+  createServerSessionCookie,
   fetchMpsrEmployees,
   isDemoModeEnabled,
   loginWithMobilePassword,
+  readSession,
   sortDemoEmployees,
+  verifyActiveDeviceLock,
+  verifyStoredSession,
 } from "@/lib/auth";
+import { consumeDeviceResetNotice } from "@/lib/deviceLock";
 import { isValidMobile, normalizeMobileInput } from "@/lib/routing";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { AccessStatusGate } from "@/components/AccessStatusGate";
@@ -55,7 +62,69 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [refreshingGate, setRefreshingGate] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [deviceLockedInfo, setDeviceLockedInfo] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [gateState, setGateState] = useState<GateViewState | null>(null);
+  const [restoringSession, setRestoringSession] = useState(true);
+
+  // Remember Device: auto-restore saved session from localStorage and verify device lock in background
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+
+      const notice = consumeDeviceResetNotice();
+      if (notice) {
+        setResetNotice(notice);
+      }
+
+      if (!supabaseReady) {
+        setRestoringSession(false);
+        return;
+      }
+      const saved = readSession();
+      if (!saved) {
+        setRestoringSession(false);
+        return;
+      }
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        router.replace("/field");
+        return;
+      }
+      Promise.all([
+        verifyStoredSession(),
+        createServerSessionCookie(),
+        verifyActiveDeviceLock(),
+      ])
+        .then(([result, cookieRes, deviceCheck]) => {
+          if (!active) return;
+          if (!deviceCheck.valid) {
+            clearSession();
+            void clearServerSessionCookie();
+            setResetNotice("Session ended because device lock was reset.");
+            setRestoringSession(false);
+            return;
+          }
+          if (result.kind === "active" && cookieRes.ok) {
+            router.replace(result.redirectTo);
+            return;
+          }
+          if (result.kind === "gate") {
+            clearSession();
+            void clearServerSessionCookie();
+          }
+          setRestoringSession(false);
+        })
+        .catch(() => {
+          if (active) setRestoringSession(false);
+        });
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [router, supabaseReady]);
 
   const loadDemoUsers = useCallback(async () => {
     if (!supabaseReady || !demoEnabled) return;
@@ -87,6 +156,8 @@ export default function LoginPage() {
     fromGateRefresh = false
   ) {
     setLoginError(null);
+    setDeviceLockedInfo(null);
+    setResetNotice(null);
     if (!supabaseReady) {
       setLoginError("Please configure Supabase credentials in .env.local first.");
       return;
@@ -118,6 +189,12 @@ export default function LoginPage() {
       setRefreshingGate(false);
     } else {
       setSubmitting(false);
+    }
+
+    if (result.kind === "device_locked") {
+      setDeviceLockedInfo(result.deviceInfo);
+      if (fromGateRefresh) setGateState(null);
+      return;
     }
 
     if (result.kind === "error") {
@@ -156,6 +233,19 @@ export default function LoginPage() {
       justRegistered: true,
     });
     void loadDemoUsers();
+  }
+
+  if (restoringSession) {
+    return (
+      <main className="agri-grid-bg flex min-h-screen flex-col items-center justify-center px-4 py-8">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-100 bg-white/95 px-8 py-7 shadow-lg shadow-emerald-950/5">
+          <Loader2 className="h-7 w-7 animate-spin text-emerald-700" />
+          <p className="text-sm font-medium text-slate-700">
+            Restoring saved device session...
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -333,6 +423,30 @@ export default function LoginPage() {
                       </div>
                     </div>
 
+                    {resetNotice && (
+                      <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <span>{resetNotice}</span>
+                      </div>
+                    )}
+
+                    {deviceLockedInfo && (
+                      <div className="space-y-1.5 rounded-xl border-2 border-red-300 bg-red-50 p-3.5 text-xs text-red-950">
+                        <div className="flex items-start gap-2">
+                          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                          <p className="font-extrabold leading-snug text-red-900">
+                            Account Already Active on Another Device / यह खाता किसी अन्य डिवाइस पर लॉग-इन है
+                          </p>
+                        </div>
+                        <p className="pl-6 leading-relaxed text-red-800">
+                          This account is currently logged in on another phone (
+                          <strong>{deviceLockedInfo}</strong>). To log in here,
+                          please log out from the previous device first (or contact
+                          your Admin to reset your device lock).
+                        </p>
+                      </div>
+                    )}
+
                     {loginError && (
                       <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
                         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
@@ -370,7 +484,10 @@ export default function LoginPage() {
                 <ActivateProfileForm
                   supabaseReady={supabaseReady}
                   onResult={(result) => {
-                    if (result.kind === "gate") {
+                    if (result.kind === "device_locked") {
+                      setDeviceLockedInfo(result.deviceInfo);
+                      setTab("login");
+                    } else if (result.kind === "gate") {
                       setGateState({
                         employee: result.employee,
                         rpcWarning: result.rpcWarning,

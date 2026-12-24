@@ -3,7 +3,7 @@ import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request);
   if (!auth.ok) return auth.response;
 
   try {

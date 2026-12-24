@@ -9,12 +9,21 @@ import {
  */
 export function isZonalHeadDesignation(designation: string | null | undefined): boolean {
   if (!designation) return false;
-  const normalized = String(designation).trim().toLowerCase();
+  const normalized = String(designation)
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
   return (
     normalized === "zh" ||
     normalized === "zm" ||
+    normalized === "bh" ||
+    normalized === "swbh" ||
     normalized === "admin" ||
-    normalized.includes("zonal")
+    normalized === "super admin" ||
+    normalized.includes("zonal") ||
+    normalized.includes("business head") ||
+    normalized.includes("mpsr head")
   );
 }
 
@@ -110,6 +119,8 @@ export function getStatusBadgeClasses(status: string | null | undefined): string
       return "bg-emerald-100 text-emerald-800 border-emerald-200";
     case "pending":
       return "bg-amber-100 text-amber-800 border-amber-200";
+    case "rejected":
+      return "bg-rose-100 text-rose-800 border-rose-200";
     case "expired":
       return "bg-orange-100 text-orange-800 border-orange-200";
     case "blocked":
@@ -124,6 +135,7 @@ export function getStatusBadgeClasses(status: string | null | undefined): string
 export function getDemoRoleHint(employee: Employee): string {
   const status = normalizeAccessStatus(employee.access_status);
   if (status === "pending") return "Pending Approval Gate";
+  if (status === "rejected") return "Rejected Gate";
   if (status === "blocked") return "Blocked Gate";
   if (status === "expired") return "Expired Gate";
   if (status === "terminated") return "Terminated Gate";

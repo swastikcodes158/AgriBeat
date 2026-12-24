@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  ChevronRight,
   FlaskConical,
   MapPin,
   MapPinOff,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   fetchEmployeeDashboardData,
+  type DrilldownCategory,
   type EmployeeDashboardMetrics,
 } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
@@ -32,6 +34,7 @@ interface DashboardTabProps {
   lang: Lang;
   onStartNewSurvey: () => void;
   onStartSurveyInVillage: (villageId: string) => void;
+  onOpenDrilldown: (category: DrilldownCategory) => void;
 }
 
 export function DashboardTab({
@@ -45,6 +48,7 @@ export function DashboardTab({
   lang,
   onStartNewSurvey,
   onStartSurveyInVillage,
+  onOpenDrilldown,
 }: DashboardTabProps) {
   const [metrics, setMetrics] = useState<EmployeeDashboardMetrics | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
@@ -138,8 +142,12 @@ export function DashboardTab({
           </p>
         </article>
 
-        {/* 2. Farmer Visits */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        {/* 2. Farmer Visits (Interactive Drill-Down) */}
+        <button
+          type="button"
+          onClick={() => onOpenDrilldown("farmers")}
+          className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:ring-2 hover:ring-teal-400/60 active:scale-[0.98]"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-[11px] font-bold text-slate-500">
               {t(lang, "dashFarmerVisits")}
@@ -159,10 +167,18 @@ export function DashboardTab({
               {metrics?.mappedFarmersCount ?? 0}
             </strong>
           </p>
-        </article>
+          <span className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-teal-700">
+            {t(lang, "dashViewDetails")}
+            <ChevronRight className="h-3 w-3" />
+          </span>
+        </button>
 
-        {/* 3. Retailer Visits */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        {/* 3. Retailer Visits (Interactive Drill-Down) */}
+        <button
+          type="button"
+          onClick={() => onOpenDrilldown("retailers")}
+          className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:ring-2 hover:ring-sky-400/60 active:scale-[0.98]"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-[11px] font-bold text-slate-500">
               {t(lang, "dashRetailerVisits")}
@@ -182,10 +198,18 @@ export function DashboardTab({
               {metrics?.mappedRetailersCount ?? 0}
             </strong>
           </p>
-        </article>
+          <span className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700">
+            {t(lang, "dashViewDetails")}
+            <ChevronRight className="h-3 w-3" />
+          </span>
+        </button>
 
-        {/* 4. Demo / Hybrid */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        {/* 4. Demo / Hybrid (Interactive Drill-Down) */}
+        <button
+          type="button"
+          onClick={() => onOpenDrilldown("demo")}
+          className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:ring-2 hover:ring-indigo-400/60 active:scale-[0.98]"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-[11px] font-bold text-slate-500">
               {t(lang, "dashDemoVisits")}
@@ -202,10 +226,18 @@ export function DashboardTab({
           <p className="text-[10px] font-medium text-slate-500">
             {t(lang, "dashDemoVisitsSub")}
           </p>
-        </article>
+          <span className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-indigo-700">
+            {t(lang, "dashViewDetails")}
+            <ChevronRight className="h-3 w-3" />
+          </span>
+        </button>
 
-        {/* 5. PRESA & POSA */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        {/* 5. PRESA & POSA (Interactive Drill-Down) */}
+        <button
+          type="button"
+          onClick={() => onOpenDrilldown("presa_posa")}
+          className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md hover:ring-2 hover:ring-amber-400/60 active:scale-[0.98]"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-[11px] font-bold text-slate-500">
               {t(lang, "dashPresaPosa")}
@@ -222,7 +254,11 @@ export function DashboardTab({
           <p className="truncate text-[10px] font-semibold text-slate-500">
             PRESA: {metrics?.presaCount ?? 0} • POSA: {metrics?.posaCount ?? 0}
           </p>
-        </article>
+          <span className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700">
+            {t(lang, "dashViewDetails")}
+            <ChevronRight className="h-3 w-3" />
+          </span>
+        </button>
 
         {/* 6. Villages Covered */}
         <article className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">

@@ -45,6 +45,14 @@ const GATE_COPY: Record<
     iconBg: "bg-amber-100 text-amber-700 ring-amber-50",
     icon: Clock,
   },
+  rejected: {
+    title: "Request Rejected",
+    description:
+      "Your access request was rejected by the administrator. Contact your manager or Zonal Head if you believe this was a mistake.",
+    accent: "border-rose-200 bg-rose-50/70",
+    iconBg: "bg-rose-100 text-rose-700 ring-rose-50",
+    icon: ShieldBan,
+  },
   blocked: {
     title: "Access Blocked",
     description:
@@ -112,6 +120,11 @@ export function AccessStatusGate({
             ? "Registration submitted successfully! Your profile is saved with access_status = 'pending' and awaits Zonal Head approval."
             : config.description}
         </p>
+        {statusKey === "rejected" && employee.rejection_reason && (
+          <p className="mt-2 rounded-lg border border-rose-200 bg-white/80 px-3 py-2 text-xs font-medium text-rose-900">
+            <strong>Reason:</strong> {employee.rejection_reason}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4 p-6">

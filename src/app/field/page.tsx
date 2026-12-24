@@ -1,13 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Info } from "lucide-react";
+import { clearServerSessionCookie, clearSession } from "@/lib/auth";
+import { setDeviceResetNotice } from "@/lib/deviceLock";
 import { AuthGuard } from "@/components/AuthGuard";
+import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
+import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
+import { shouldPromptForRealName } from "@/lib/profileName";
 import { AddVillageModal } from "@/components/field/AddVillageModal";
 import { BottomNav, type FieldTab } from "@/components/field/BottomNav";
 import { DashboardTab } from "@/components/field/DashboardTab";
+import { ExitConfirmModal } from "@/components/field/ExitConfirmModal";
 import { FieldHeader } from "@/components/field/FieldHeader";
+import { KpiDrilldownModal } from "@/components/field/KpiDrilldownModal";
 import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
@@ -22,10 +30,13 @@ import {
   fetchAllFarmersForCache,
   fetchAllRetailersForCache,
   fetchFieldVillages,
+  normalizeVillageScope,
+  type DrilldownCategory,
 } from "@/lib/fieldApi";
 import { LANG_STORAGE_KEY } from "@/lib/fieldConstants";
 import type { Lang } from "@/lib/i18n";
 import {
+  clearAuthSnapshot,
   loadCachedDirectory,
   saveCachedDirectory,
 } from "@/lib/offlineCache";
@@ -47,11 +58,90 @@ function FieldAppContent({
   rpcWarning?: string;
   onLogout: () => void;
 }) {
+  const router = useRouter();
+  const [localEmployee, setLocalEmployee] = useState<Employee>(employee);
+  const [showEditNameModal, setShowEditNameModal] = useState(false);
+  const [namePromptDismissed, setNamePromptDismissed] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [activeTab, setActiveTab] = useState<FieldTab>("dashboard");
   const [dashboardRefreshToken, setDashboardRefreshToken] = useState(0);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showAddVillageModal, setShowAddVillageModal] = useState(false);
+  const [addVillageScope, setAddVillageScope] = useState<"farmer" | "retailer">(
+    "farmer"
+  );
+  const [pendingRetailerPotentials, setPendingRetailerPotentials] = useState<{
+    rabiKg: number;
+    kharifKg: number;
+  } | null>(null);
+  const [drilldownCategory, setDrilldownCategory] =
+    useState<DrilldownCategory | null>(null);
+  const [showExitModal, setShowExitModal] = useState(false);
+
+  // Refs synced for Back-button popstate priority handling
+  const drilldownRef = useRef<DrilldownCategory | null>(null);
+  const addVillageRef = useRef(false);
+  const passwordRef = useRef(false);
+  const exitRef = useRef(false);
+  const tabRef = useRef<FieldTab>("dashboard");
+
+  useEffect(() => {
+    drilldownRef.current = drilldownCategory;
+    addVillageRef.current = showAddVillageModal;
+    passwordRef.current = showPasswordModal;
+    exitRef.current = showExitModal;
+    tabRef.current = activeTab;
+  }, [
+    activeTab,
+    drilldownCategory,
+    showAddVillageModal,
+    showExitModal,
+    showPasswordModal,
+  ]);
+
+  // Intercept browser/hardware Back button on /field
+  useEffect(() => {
+    const pushGuard = () => {
+      window.history.pushState({ agribeatGuard: true }, "", window.location.href);
+    };
+    pushGuard();
+
+    const onPopState = () => {
+      if (drilldownRef.current !== null) {
+        setDrilldownCategory(null);
+        pushGuard();
+        return;
+      }
+      if (addVillageRef.current) {
+        setShowAddVillageModal(false);
+        pushGuard();
+        return;
+      }
+      if (passwordRef.current) {
+        setShowPasswordModal(false);
+        pushGuard();
+        return;
+      }
+      if (exitRef.current) {
+        setShowExitModal(false);
+        pushGuard();
+        return;
+      }
+      if (tabRef.current !== "dashboard") {
+        setActiveTab("dashboard");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        pushGuard();
+        return;
+      }
+      setShowExitModal(true);
+      pushGuard();
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, []);
 
   // Network & Offline Sync Queue state
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -73,6 +163,22 @@ function FieldAppContent({
   >({});
   const [villagesLoading, setVillagesLoading] = useState(true);
   const [selectedVillageId, setSelectedVillageId] = useState("");
+
+  // Separate farmer vs. retailer villages using `scope` column
+  const farmerVillages = useMemo(
+    () =>
+      assignedVillages.filter(
+        (v) => normalizeVillageScope(v.scope) === "farmer"
+      ),
+    [assignedVillages]
+  );
+  const retailerVillages = useMemo(
+    () =>
+      assignedVillages.filter(
+        (v) => normalizeVillageScope(v.scope) === "retailer"
+      ),
+    [assignedVillages]
+  );
 
   // Toast & Checkmark Draw overlay feedback
   const [toast, setToast] = useState<ToastPayload | null>(null);
@@ -275,32 +381,50 @@ function FieldAppContent({
     }
   }
 
-  function handleVillageAdded(newVillage: VillageBeat) {
+  function handleVillageAdded(
+    newVillage: VillageBeat,
+    potentials: {
+      rabiPotentialKg: number;
+      kharifPotentialKg: number;
+      scope: "farmer" | "retailer";
+    }
+  ) {
+    const taggedVillage: VillageBeat = {
+      ...newVillage,
+      scope: potentials.scope,
+    };
     setAssignedVillages((prev) =>
-      prev.some((v) => v.id === newVillage.id) ? prev : [...prev, newVillage]
+      prev.some((v) => v.id === taggedVillage.id) ? prev : [...prev, taggedVillage]
     );
     setAllMpsrVillages((prev) =>
-      prev.some((v) => v.id === newVillage.id) ? prev : [...prev, newVillage]
+      prev.some((v) => v.id === taggedVillage.id) ? prev : [...prev, taggedVillage]
     );
     const cached = loadCachedDirectory(company.id, employee.id);
     if (cached) {
       saveCachedDirectory({
         ...cached,
         updatedAt: new Date().toISOString(),
-        assignedVillages: cached.assignedVillages.some((v) => v.id === newVillage.id)
+        assignedVillages: cached.assignedVillages.some((v) => v.id === taggedVillage.id)
           ? cached.assignedVillages
-          : [...cached.assignedVillages, newVillage],
-        allMpsrVillages: cached.allMpsrVillages.some((v) => v.id === newVillage.id)
+          : [...cached.assignedVillages, taggedVillage],
+        allMpsrVillages: cached.allMpsrVillages.some((v) => v.id === taggedVillage.id)
           ? cached.allMpsrVillages
-          : [...cached.allMpsrVillages, newVillage],
+          : [...cached.allMpsrVillages, taggedVillage],
       });
     }
-    setSelectedVillageId(newVillage.id);
+    if (potentials.scope === "retailer") {
+      setPendingRetailerPotentials({
+        rabiKg: potentials.rabiPotentialKg,
+        kharifKg: potentials.kharifPotentialKg,
+      });
+    }
+    setSelectedVillageId(taggedVillage.id);
     setShowAddVillageModal(false);
     handleShowToast({
       kind: "saved",
       gpsVerified:
-        typeof newVillage.lat === "number" && typeof newVillage.lng === "number",
+        typeof taggedVillage.lat === "number" &&
+        typeof taggedVillage.lng === "number",
       distanceKm: null,
       gpsReason: "",
     });
@@ -315,11 +439,12 @@ function FieldAppContent({
   return (
     <div className="min-h-screen bg-[#f0f4f1] pb-[74px]">
       <FieldHeader
-        employee={employee}
+        employee={localEmployee}
         totalPoints={totalPoints}
         pointsPulse={pointsPulse}
         lang={lang}
         onChangeLang={handleChangeLang}
+        onEditName={() => setShowEditNameModal(true)}
         onChangePassword={() => setShowPasswordModal(true)}
         onLogout={onLogout}
       />
@@ -337,6 +462,16 @@ function FieldAppContent({
       />
 
       <main className="mx-auto max-w-[430px] px-3.5 pt-3.5">
+        {!namePromptDismissed && shouldPromptForRealName(localEmployee) && (
+          <RealNamePromptBanner
+            currentName={localEmployee.name}
+            positionLabel={localEmployee.designation}
+            lang={lang}
+            onEditName={() => setShowEditNameModal(true)}
+            onDismiss={() => setNamePromptDismissed(true)}
+          />
+        )}
+
         <OfflineSyncBanner
           isOnline={isOnline}
           pendingCount={pendingCount}
@@ -369,6 +504,7 @@ function FieldAppContent({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onStartSurveyInVillage={handleStartSurveyInVillage}
+            onOpenDrilldown={(category) => setDrilldownCategory(category)}
           />
         )}
 
@@ -377,19 +513,35 @@ function FieldAppContent({
           <NewSurveyTab
             employee={employee}
             company={company}
-            assignedVillages={assignedVillages}
+            farmerVillages={farmerVillages}
+            retailerVillages={retailerVillages}
             villagesLoading={villagesLoading}
             selectedVillageId={selectedVillageId}
             currentPoints={totalPoints}
             isOnline={isOnline}
             cachedFieldsByActivity={cachedFieldsByActivity}
+            pendingRetailerPotentials={pendingRetailerPotentials}
             lang={lang}
             onSelectVillage={setSelectedVillageId}
+            onClearPendingRetailerPotentials={() =>
+              setPendingRetailerPotentials(null)
+            }
             onPointsUpdated={handlePointsUpdated}
             onPendingChanged={refreshPendingCount}
             onSurveySubmitted={() => setDashboardRefreshToken((n) => n + 1)}
             onToast={handleShowToast}
-            onOpenAddVillage={() => setShowAddVillageModal(true)}
+            onOpenAddVillage={(scope) => {
+              setAddVillageScope(scope);
+              setShowAddVillageModal(true);
+            }}
+            onDeviceLockReset={() => {
+              setDeviceResetNotice("Session ended because device lock was reset.");
+              clearSession();
+              clearAuthSnapshot();
+              void clearServerSessionCookie().finally(() => {
+                router.replace("/");
+              });
+            }}
           />
         </div>
 
@@ -397,11 +549,14 @@ function FieldAppContent({
           <MyBeatTab
             companyId={company.id}
             empId={employee.id}
-            assignedVillages={assignedVillages}
+            assignedVillages={farmerVillages}
             loading={villagesLoading}
             lang={lang}
             onStartSurveyInVillage={handleStartSurveyInVillage}
-            onOpenAddVillage={() => setShowAddVillageModal(true)}
+            onOpenAddVillage={() => {
+              setAddVillageScope("farmer");
+              setShowAddVillageModal(true);
+            }}
           />
         )}
 
@@ -424,22 +579,82 @@ function FieldAppContent({
         }}
       />
 
+      {drilldownCategory && (
+        <KpiDrilldownModal
+          category={drilldownCategory}
+          companyId={company.id}
+          empId={employee.id}
+          villages={assignedVillages}
+          isOnline={isOnline}
+          lang={lang}
+          onClose={() => setDrilldownCategory(null)}
+        />
+      )}
+
+      {showExitModal && (
+        <ExitConfirmModal
+          lang={lang}
+          onStay={() => {
+            setShowExitModal(false);
+            if (
+              !(
+                window.history.state &&
+                typeof window.history.state === "object" &&
+                "agribeatGuard" in window.history.state
+              )
+            ) {
+              window.history.pushState(
+                { agribeatGuard: true },
+                "",
+                window.location.href
+              );
+            }
+          }}
+          onLogout={() => {
+            setShowExitModal(false);
+            onLogout();
+          }}
+        />
+      )}
+
       {showAddVillageModal && (
         <AddVillageModal
           companyId={company.id}
           empId={employee.id}
           existingVillages={allMpsrVillages}
+          scope={addVillageScope}
           lang={lang}
           onClose={() => setShowAddVillageModal(false)}
           onAdded={handleVillageAdded}
         />
       )}
 
+      {showEditNameModal && (
+        <EditNameModal
+          employee={localEmployee}
+          company={company}
+          positionLabel={localEmployee.designation}
+          lang={lang}
+          onClose={() => setShowEditNameModal(false)}
+          onSaved={(updated) => {
+            setLocalEmployee(updated);
+            setShowEditNameModal(false);
+            setNamePromptDismissed(true);
+            handleShowToast({
+              kind: "saved",
+              gpsVerified: true,
+              distanceKm: null,
+              gpsReason: "",
+            });
+          }}
+        />
+      )}
+
       {showPasswordModal && (
         <PasswordModal
           mode="self_change"
-          employee={employee}
-          actorId={employee.id}
+          employee={localEmployee}
+          actorId={localEmployee.id}
           onClose={() => setShowPasswordModal(false)}
           onSuccess={() =>
             handleShowToast({

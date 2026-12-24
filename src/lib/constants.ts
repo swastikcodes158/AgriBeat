@@ -2,6 +2,7 @@ export const COMPANY_CODE = "LIMAGRAIN";
 export const REGION_NAME = "MPSR";
 
 export const SESSION_STORAGE_KEY = "agribeat_mpsr_session_v1";
+export const FIELD_SESSION_STORAGE_KEY = "agribeat_field_session";
 
 export const EMPLOYEE_COLUMNS =
   "id, company_id, emp_code, name, mobile, designation, region_name, access_status, employment_type, access_expires_at, approved_by, total_points, manager_id, territory_name, is_claimed";
@@ -33,6 +34,7 @@ export const EMPLOYMENT_TYPE_OPTIONS = [
 
 export const BLOCKED_ACCESS_STATUSES = [
   "pending",
+  "rejected",
   "blocked",
   "expired",
   "terminated",

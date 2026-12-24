@@ -50,7 +50,17 @@ export function DemoLoginSwitcher({
       ) : loading ? (
         <div className="h-10 animate-pulse rounded-lg bg-emerald-100/80" />
       ) : error ? (
-        <p className="text-xs text-red-700">{error}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+          <span className="min-w-0 flex-1 break-words font-medium">{error}</span>
+          <button
+            type="button"
+            onClick={onReload}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Retry</span>
+          </button>
+        </div>
       ) : employees.length === 0 ? (
         <p className="text-xs text-slate-600">
           No MPSR employees found in the <code className="font-mono">employees</code>{" "}

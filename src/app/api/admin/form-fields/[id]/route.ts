@@ -7,7 +7,7 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request);
   if (!auth.ok) return auth.response;
 
   try {
@@ -108,7 +108,7 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request);
   if (!auth.ok) return auth.response;
 
   try {

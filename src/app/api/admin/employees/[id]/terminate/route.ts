@@ -6,7 +6,9 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request, {
+    requireHierarchyEditor: true,
+  });
   if (!auth.ok) return auth.response;
 
   try {

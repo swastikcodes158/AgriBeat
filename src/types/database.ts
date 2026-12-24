@@ -9,6 +9,7 @@ export type Json =
 export type AccessStatus =
   | "active"
   | "pending"
+  | "rejected"
   | "blocked"
   | "expired"
   | "terminated";
@@ -37,6 +38,15 @@ export type Company = {
   [key: string]: unknown;
 };
 
+export type CompanyPosition = {
+  id: string;
+  company_id: string;
+  position_name: string;
+  rank_level: number;
+  can_edit_hierarchy: boolean;
+  created_at?: string | null;
+};
+
 export type Employee = {
   id: string;
   company_id: string;
@@ -51,10 +61,19 @@ export type Employee = {
   approved_by: string | null;
   total_points: number | null;
   manager_id?: string | null;
+  position_id?: string | null;
   territory_name?: string | null;
   terminated_at?: string | null;
+  rejected_at?: string | null;
+  rejection_reason?: string | null;
   is_claimed?: boolean | null;
+  profile_name_confirmed?: boolean | null;
+  active_device_id?: string | null;
+  active_device_info?: string | null;
+  device_locked_at?: string | null;
 };
+
+export type VillageScope = "farmer" | "retailer";
 
 export type VillageBeat = {
   id: string;
@@ -68,6 +87,9 @@ export type VillageBeat = {
   kharif_corn_potential_kg?: number | null;
   lat: number | null;
   lng: number | null;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  scope?: VillageScope | string | null;
   assigned_emp_id: string | null;
   beat_day: string | number | null;
 };
@@ -98,10 +120,15 @@ export type Retailer = {
   mobile: string;
   firm_name: string;
   place: string | null;
+  taluka?: string | null;
+  distributor?: string | null;
   district?: string | null;
   village_id: string | null;
   kh27_sales_plan: string | number | null;
   counter_potential_kg?: number | null;
+  rabi_potential_kg?: number | null;
+  kharif_potential_kg?: number | null;
+  kh26_sales_kg?: number | null;
   survey_count?: number | null;
   last_visited_at?: string | null;
 };
@@ -169,6 +196,12 @@ export type Database = {
         Row: Company;
         Insert: Partial<Company>;
         Update: Partial<Company>;
+        Relationships: [];
+      };
+      company_positions: {
+        Row: CompanyPosition;
+        Insert: Partial<CompanyPosition>;
+        Update: Partial<CompanyPosition>;
         Relationships: [];
       };
       employees: {
@@ -297,6 +330,37 @@ export type Database = {
           | Employee[]
           | null;
       };
+      claim_employee_device_lock: {
+        Args: {
+          p_emp_id: string;
+          p_device_id: string;
+          p_device_info: string;
+        };
+        Returns:
+          | {
+              allowed?: boolean;
+              reason?: string | null;
+              device_info?: string | null;
+              active_device_info?: string | null;
+              [key: string]: unknown;
+            }
+          | Array<{
+              allowed?: boolean;
+              reason?: string | null;
+              device_info?: string | null;
+              active_device_info?: string | null;
+              [key: string]: unknown;
+            }>
+          | null;
+      };
+      release_employee_device_lock: {
+        Args: {
+          p_emp_id: string;
+          p_device_id?: string | null;
+          p_force_admin?: boolean;
+        };
+        Returns: unknown;
+      };
       add_field_village: {
         Args: {
           p_company_id: string;
@@ -309,6 +373,9 @@ export type Database = {
           p_kharif_corn_potential_kg: number;
           p_lat: number | null;
           p_lng: number | null;
+          p_center_lat?: number | null;
+          p_center_lng?: number | null;
+          p_scope?: string;
         };
         Returns:
           | {

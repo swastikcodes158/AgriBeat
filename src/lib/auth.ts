@@ -1,10 +1,12 @@
 import {
   COMPANY_CODE,
   EMPLOYEE_COLUMNS,
+  FIELD_SESSION_STORAGE_KEY,
   REGION_NAME,
   SESSION_STORAGE_KEY,
   type BlockedAccessStatus,
 } from "@/lib/constants";
+import { getDeviceInfo, getOrCreateDeviceId } from "@/lib/deviceLock";
 import {
   getHomeRouteForEmployee,
   isActiveAccessStatus,
@@ -60,6 +62,11 @@ export type LoginResult =
       employee: Employee;
       company: Company;
       rpcWarning?: string;
+    }
+  | {
+      kind: "device_locked";
+      deviceInfo: string;
+      message: string;
     }
   | {
       kind: "error";
@@ -157,6 +164,72 @@ export async function clearServerSessionCookie(): Promise<void> {
   }
 }
 
+/**
+ * Verifies server-side that the current device UUID still holds the active_device_id lock
+ * on `public.employees`. Returns `{ valid: true }` when offline to avoid locking out field staff mid-survey.
+ */
+export async function verifyActiveDeviceLock(): Promise<
+  | { valid: true }
+  | { valid: false; reason: string; activeDeviceInfo?: string | null }
+> {
+  if (typeof window === "undefined") return { valid: true };
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { valid: true };
+  }
+  const deviceId = getOrCreateDeviceId();
+  if (!deviceId) return { valid: true };
+
+  try {
+    const res = await fetch("/api/auth/device/verify", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId }),
+    });
+    if (res.status === 401 || res.status === 403) {
+      return { valid: false, reason: "SESSION_REVOKED" };
+    }
+    if (!res.ok) {
+      return { valid: true };
+    }
+    const payload = (await res.json().catch(() => null)) as {
+      valid?: boolean;
+      reason?: string;
+      activeDeviceInfo?: string | null;
+    } | null;
+
+    if (payload?.valid === false) {
+      return {
+        valid: false,
+        reason: payload.reason || "DEVICE_LOCK_RESET",
+        activeDeviceInfo: payload.activeDeviceInfo ?? null,
+      };
+    }
+    return { valid: true };
+  } catch {
+    // Network blip: keep working seamlessly until connectivity resumes
+    return { valid: true };
+  }
+}
+
+/**
+ * Releases this device's lock on explicit logout BEFORE clearing localStorage & cookie.
+ */
+export async function releaseCurrentDeviceLock(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const deviceId = getOrCreateDeviceId();
+  try {
+    await fetch("/api/auth/device/release", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId }),
+    });
+  } catch {
+    // Best-effort if offline during logout
+  }
+}
+
 function extractRpcErrorMessage(data: unknown): string | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const obj = data as Record<string, unknown>;
@@ -222,19 +295,34 @@ function evaluateEmployeeAccess(
 
 export function saveSession(employee: Employee): void {
   if (typeof window === "undefined") return;
+  const nowIso = new Date().toISOString();
   const session: StoredSession = {
     emp_id: employee.id,
     mobile: employee.mobile,
     company_id: employee.company_id,
-    logged_in_at: new Date().toISOString(),
+    logged_in_at: nowIso,
   };
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  // Persist full authenticated profile (never password) for instant Remember Device restore
+  const fieldDeviceSession = {
+    emp_id: employee.id,
+    mobile: employee.mobile,
+    company_id: employee.company_id,
+    employee,
+    saved_at: nowIso,
+  };
+  window.localStorage.setItem(
+    FIELD_SESSION_STORAGE_KEY,
+    JSON.stringify(fieldDeviceSession)
+  );
 }
 
 export function readSession(): StoredSession | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(SESSION_STORAGE_KEY) ??
+      window.localStorage.getItem(FIELD_SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredSession>;
     if (!parsed.emp_id || !parsed.mobile || !parsed.company_id) return null;
@@ -247,6 +335,7 @@ export function readSession(): StoredSession | null {
 export function clearSession(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  window.localStorage.removeItem(FIELD_SESSION_STORAGE_KEY);
 }
 
 export async function getLimagrainCompany(): Promise<Company> {
@@ -290,6 +379,31 @@ export async function fetchMpsrEmployees(companyId?: string): Promise<{
   company: Company;
   employees: Employee[];
 }> {
+  // 1) Try server API first when demo mode is enabled so service_role bypasses strict RLS cleanly
+  if (typeof window !== "undefined" && isDemoModeEnabled()) {
+    try {
+      const res = await fetch("/api/auth/demo-users", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const payload = (await res.json().catch(() => null)) as {
+          company?: Company;
+          employees?: Employee[];
+        } | null;
+        if (payload?.company && Array.isArray(payload.employees)) {
+          return {
+            company: payload.company,
+            employees: payload.employees,
+          };
+        }
+      }
+    } catch {
+      // fall through to direct client query below
+    }
+  }
+
+  // 2) Direct Supabase client query scoped by company_id without over-filtering by region_name
   const supabase = getSupabaseClient();
   const company = companyId
     ? ({ id: companyId, code: COMPANY_CODE } as Company)
@@ -297,30 +411,25 @@ export async function fetchMpsrEmployees(companyId?: string): Promise<{
 
   const { data, error } = await supabase
     .from("employees")
-    .select(EMPLOYEE_COLUMNS)
+    .select("*")
     .eq("company_id", company.id)
-    .eq("region_name", REGION_NAME)
     .order("name", { ascending: true });
 
   if (error) {
-    throw new Error(`Failed to load MPSR employees: ${error.message}`);
+    throw new Error(`Failed to load employees: ${error.message}`);
   }
 
-  if (!data || data.length === 0) {
-    const { data: fallbackData, error: fallbackError } = await supabase
-      .from("employees")
-      .select(EMPLOYEE_COLUMNS)
-      .eq("company_id", company.id)
-      .order("name", { ascending: true });
+  const rows = ((data ?? []) as unknown as Array<Record<string, unknown>>)
+    .filter((row) => {
+      const status = String(row.access_status ?? "").trim().toLowerCase();
+      const terminatedAt = row.terminated_at;
+      if (status === "terminated") return false;
+      if (terminatedAt && String(terminatedAt).trim().length > 0) return false;
+      return true;
+    })
+    .map((row) => row as unknown as Employee);
 
-    if (fallbackError) {
-      throw new Error(`Failed to load employees: ${fallbackError.message}`);
-    }
-
-    return { company, employees: (fallbackData ?? []) as Employee[] };
-  }
-
-  return { company, employees: data as Employee[] };
+  return { company, employees: rows };
 }
 
 export function sortDemoEmployees(employees: Employee[]): Employee[] {
@@ -385,6 +494,9 @@ export async function loginWithMobilePassword(
   }
 
   try {
+    const deviceId = getOrCreateDeviceId();
+    const deviceInfo = getDeviceInfo();
+
     const res = await fetch("/api/auth/login", {
       method: "POST",
       credentials: "same-origin",
@@ -392,6 +504,8 @@ export async function loginWithMobilePassword(
       body: JSON.stringify({
         mobile: cleanMobile,
         password: cleanPassword,
+        deviceId,
+        deviceInfo,
       }),
     });
 
@@ -400,7 +514,22 @@ export async function loginWithMobilePassword(
       company?: Company;
       rpcWarning?: string;
       error?: string;
+      code?: string;
+      deviceInfo?: string;
     } | null;
+
+    if (
+      res.status === 409 &&
+      payload?.code === "ALREADY_LOGGED_IN_OTHER_DEVICE"
+    ) {
+      return {
+        kind: "device_locked",
+        deviceInfo: payload.deviceInfo || "Another Device",
+        message:
+          payload.error ||
+          `This account is currently logged in on another phone (${payload.deviceInfo || "Another Device"}). To log in here, please log out from the previous device first (or contact your Admin to reset your device lock).`,
+      };
+    }
 
     if (!res.ok) {
       return {
@@ -770,6 +899,9 @@ export async function claimEmployeeProfile(
   }
 
   try {
+    const deviceId = getOrCreateDeviceId();
+    const deviceInfo = getDeviceInfo();
+
     const res = await fetch("/api/auth/claim", {
       method: "POST",
       credentials: "same-origin",
@@ -779,6 +911,8 @@ export async function claimEmployeeProfile(
         activationCode: cleanCode,
         realMobile: cleanMobile,
         newPassword: cleanPassword,
+        deviceId,
+        deviceInfo,
       }),
     });
 

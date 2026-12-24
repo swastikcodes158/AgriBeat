@@ -2,13 +2,14 @@ import {
   HIGH_VOLUME_DEALER_PLANS,
   RETAILER_PLAN_TIERS,
   TRACKED_LG_HYBRIDS,
-  getDesignationRank,
   type DateFilter,
 } from "@/lib/adminConstants";
-import { isZonalHeadDesignation, normalizeAccessStatus } from "@/lib/routing";
+import { getOrgSortRank, isTopLeadershipTitle } from "@/lib/hierarchyPermissions";
+import { normalizeAccessStatus } from "@/lib/routing";
 import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import type {
   Activity,
+  CompanyPosition,
   Employee,
   Farmer,
   Json,
@@ -61,24 +62,25 @@ export const getDownlineEmployeeIds = getDownlineIds;
  */
 export function getValidManagersForEmployee(
   target: Employee,
-  employees: Employee[]
+  employees: Employee[],
+  positionMap?: Map<string, CompanyPosition>
 ): Employee[] {
   const blockedIds = getDownlineIds(target.id, employees);
-  const targetRank = getDesignationRank(target.designation);
+  const targetSortRank = getOrgSortRank(target, positionMap);
 
   return employees
     .filter((emp) => !blockedIds.has(emp.id))
     .filter((emp) => {
       const status = normalizeAccessStatus(emp.access_status);
-      return status !== "blocked" && status !== "expired";
+      return status !== "blocked" && status !== "expired" && status !== "terminated";
     })
     .sort((a, b) => {
-      const rankA = getDesignationRank(a.designation);
-      const rankB = getDesignationRank(b.designation);
-      const aAbove = rankA >= targetRank ? 0 : 1;
-      const bAbove = rankB >= targetRank ? 0 : 1;
+      const rankA = getOrgSortRank(a, positionMap);
+      const rankB = getOrgSortRank(b, positionMap);
+      const aAbove = rankA <= targetSortRank ? 0 : 1;
+      const bAbove = rankB <= targetSortRank ? 0 : 1;
       if (aAbove !== bAbove) return aAbove - bAbove;
-      if (rankB !== rankA) return rankB - rankA;
+      if (rankA !== rankB) return rankA - rankB;
       return a.name.localeCompare(b.name);
     });
 }
@@ -99,7 +101,8 @@ export interface OrgTreeNode {
 export function buildOrgTree(
   scopedEmployees: Employee[],
   villages: VillageBeat[],
-  activities: Activity[] = []
+  activities: Activity[] = [],
+  positionMap?: Map<string, CompanyPosition>
 ): {
   roots: OrgTreeNode[];
   unassigned: Employee[];
@@ -135,7 +138,9 @@ export function buildOrgTree(
       childrenMap.set(emp.manager_id!, list);
     } else {
       roots.push(emp);
-      if (!emp.manager_id && !isZonalHeadDesignation(emp.designation)) {
+      const posName = emp.position_id ? positionMap?.get(emp.position_id)?.position_name : null;
+      const isTopRoot = isTopLeadershipTitle(posName || emp.designation);
+      if (!emp.manager_id && !isTopRoot) {
         unassigned.push(emp);
       }
     }
@@ -144,7 +149,7 @@ export function buildOrgTree(
   const sortEmployees = (list: Employee[]) =>
     [...list].sort((a, b) => {
       const rankDiff =
-        getDesignationRank(b.designation) - getDesignationRank(a.designation);
+        getOrgSortRank(a, positionMap) - getOrgSortRank(b, positionMap);
       if (rankDiff !== 0) return rankDiff;
       return a.name.localeCompare(b.name);
     });
@@ -518,7 +523,7 @@ export function computeAdminAnalytics(params: {
     if (t.includes("retailer")) {
       appRetailerVisits++;
       if (mob) appRetailerByMobile.set(mob, (appRetailerByMobile.get(mob) ?? 0) + 1);
-    } else if (t.includes("demo")) {
+    } else if (t.includes("demo") || t.includes("collection")) {
       demoVisits++;
     } else if (t.includes("group") || t.includes("presa") || t.includes("posa")) {
       groupMeetings++;

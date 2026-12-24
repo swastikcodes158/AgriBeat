@@ -14,6 +14,7 @@ import {
   ListChecks,
   LogOut,
   Monitor,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -21,9 +22,13 @@ import {
   X,
 } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
+import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
+import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
+import { shouldPromptForRealName } from "@/lib/profileName";
 import { AdminFilterBar } from "@/components/admin/AdminFilterBar";
 import { AnalyticsOverviewTab } from "@/components/admin/AnalyticsOverviewTab";
+import { CreatePositionModal } from "@/components/admin/CreatePositionModal";
 import { DirectoryExportTab } from "@/components/admin/DirectoryExportTab";
 import { EmployeeAccessTab } from "@/components/admin/EmployeeAccessTab";
 import { ExcelExportModal } from "@/components/admin/ExcelExportModal";
@@ -37,7 +42,7 @@ import {
   getDownlineEmployeeIds,
 } from "@/lib/adminAnalytics";
 import { MPSR_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
-import { isZonalHeadDesignation } from "@/lib/routing";
+import { canUserEditHierarchy } from "@/lib/hierarchyPermissions";
 import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import type { Company, Employee } from "@/types/database";
 
@@ -56,8 +61,9 @@ function AdminDashboardContent({
   onLogout: () => void;
   onRecheck: () => void;
 }) {
-  const isZonalHead = isZonalHeadDesignation(employee.designation);
-
+  const [localEmployee, setLocalEmployee] = useState<Employee>(employee);
+  const [showEditNameModal, setShowEditNameModal] = useState(false);
+  const [namePromptDismissed, setNamePromptDismissed] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>("analytics");
   const [dateFilter, setDateFilter] = useState<DateFilter>({
     preset: "all",
@@ -77,8 +83,32 @@ function AdminDashboardContent({
   const [resetPasswordEmployee, setResetPasswordEmployee] =
     useState<Employee | null>(null);
   const [showSelfPasswordModal, setShowSelfPasswordModal] = useState(false);
+  const [showCreatePositionModal, setShowCreatePositionModal] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+
+  // Authoritative permissions from server dataset (with safe client fallback before load).
+  // Grants full tab & editor access to Business Head, South-West Business Head, MPSR Head,
+  // Zonal Head, and any custom position with can_edit_hierarchy === true.
+  const currentPositionObj =
+    dataset?.permissions?.currentPositionId && dataset?.positions
+      ? dataset.positions.find(
+          (p) => p.id === dataset.permissions.currentPositionId
+        ) ?? null
+      : null;
+  const canEditHierarchy =
+    Boolean(dataset?.permissions?.canEditHierarchy) ||
+    canUserEditHierarchy(employee.designation, currentPositionObj);
+  const isCompanyRootAdmin = dataset?.permissions
+    ? dataset.permissions.isCompanyRootAdmin
+    : false;
+  const currentPositionLabel =
+    dataset?.permissions?.currentPositionName || employee.designation;
+
+  // Guard: only Team Hierarchy is gated behind top-tier hierarchy editor permissions;
+  // Form Builder is available to every user with Admin Dashboard access.
+  const safeActiveTab: AdminTab =
+    !canEditHierarchy && activeTab === "hierarchy" ? "analytics" : activeTab;
 
   // Sliding pill measurement for /admin top nav tabs
   const tabsRowRef = useRef<HTMLDivElement | null>(null);
@@ -92,7 +122,7 @@ function AdminDashboardContent({
 
   useEffect(() => {
     const updatePill = () => {
-      const btn = tabBtnRefs.current[activeTab];
+      const btn = tabBtnRefs.current[safeActiveTab];
       const container = tabsRowRef.current;
       if (!btn || !container) return;
       setPillRect({
@@ -108,7 +138,7 @@ function AdminDashboardContent({
       window.clearTimeout(timer);
       window.removeEventListener("resize", updatePill);
     };
-  }, [activeTab, isZonalHead]);
+  }, [safeActiveTab, canEditHierarchy]);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -145,7 +175,8 @@ function AdminDashboardContent({
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
-  // Strict recursive downline scoping for EVERY /admin user (including ZONAL_HEAD root)
+  // Strict recursive downline scoping matching get_downline_employee_ids(company_id, currentUser.id).
+  // Full company-wide view ONLY for root/super-admin accounts not bound to a subtree.
   const downlineEmpIds = useMemo(() => {
     const all = dataset?.employees ?? [];
     return getDownlineEmployeeIds(employee.id, all);
@@ -153,23 +184,23 @@ function AdminDashboardContent({
 
   const scopedEmployees = useMemo(() => {
     const all = dataset?.employees ?? [];
-    if (isZonalHead) return all;
+    if (isCompanyRootAdmin) return all;
     return all.filter((e) => downlineEmpIds.has(e.id));
-  }, [dataset?.employees, downlineEmpIds, isZonalHead]);
+  }, [dataset?.employees, downlineEmpIds, isCompanyRootAdmin]);
 
   const scopedVillages = useMemo(() => {
     const all = dataset?.villages ?? [];
-    if (isZonalHead) return all;
+    if (isCompanyRootAdmin) return all;
     return all.filter(
       (v) => v.assigned_emp_id && downlineEmpIds.has(v.assigned_emp_id)
     );
-  }, [dataset?.villages, downlineEmpIds, isZonalHead]);
+  }, [dataset?.villages, downlineEmpIds, isCompanyRootAdmin]);
 
   const scopedActivities = useMemo(() => {
     const all = dataset?.activities ?? [];
-    if (isZonalHead) return all;
+    if (isCompanyRootAdmin) return all;
     return all.filter((act) => downlineEmpIds.has(act.emp_id));
-  }, [dataset?.activities, downlineEmpIds, isZonalHead]);
+  }, [dataset?.activities, downlineEmpIds, isCompanyRootAdmin]);
 
   // Normalize rows immediately so alternate column names never hide imported records
   const scopedFarmers = useMemo(
@@ -220,19 +251,19 @@ function AdminDashboardContent({
 
   return (
     <>
-      {/* Mobile / Narrow Viewport Shield (< 1024px) */}
+      {/* Mobile / Narrow Viewport Lock Screen (< 1024px) */}
       <div className="agri-grid-bg flex min-h-screen flex-col items-center justify-center p-6 lg:hidden">
         <div className="w-full max-w-sm rounded-3xl border border-emerald-200/80 bg-white p-7 text-center shadow-xl shadow-emerald-950/10">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800">
             <Monitor className="h-7 w-7" />
           </div>
           <h1 className="text-lg font-extrabold text-slate-900">
-            Laptop / Desktop Required
+            Desktop / Laptop Only
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-slate-600">
-            The <strong>AgriBeat Executive Console</strong> is designed for
-            laptop and desktop screens (≥ 1024px) only. Please open this link on
-            a larger screen, or switch to the mobile Field App below.
+            The <strong>AgriBeat Executive Console</strong> is restricted to
+            desktop and laptop screens (<span className="font-semibold">min-width: 1024px</span>).
+            Please sign in from a laptop or desktop browser to access analytics and management tools.
           </p>
           <div className="mt-6 space-y-2.5">
             <Link
@@ -245,10 +276,10 @@ function AdminDashboardContent({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
             >
               <LogOut className="h-4 w-4" />
-              <span>Sign Out</span>
+              <span>Logout</span>
             </button>
           </div>
         </div>
@@ -269,11 +300,21 @@ function AdminDashboardContent({
                   AgriBeat Executive Console
                 </h1>
                 <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-950">
-                  {isZonalHead ? "Zonal Downline Rollup" : "Downline Scope"}
+                  {isCompanyRootAdmin
+                    ? "Company-Wide Rollup"
+                    : canEditHierarchy
+                      ? "Top-Tier Downline Rollup"
+                      : "Downline Scope"}
                 </span>
               </div>
-              <p className="text-[11px] text-emerald-100">
-                {employee.name} ({employee.designation}) • {company.code} ({employee.region_name})
+              <p className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-100">
+                <strong className="font-bold text-white">{localEmployee.name}</strong>
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-50">
+                  {currentPositionLabel}
+                </span>
+                <span className="opacity-80">
+                  • {company.code} ({localEmployee.region_name})
+                </span>
               </p>
             </div>
           </div>
@@ -287,7 +328,7 @@ function AdminDashboardContent({
               <FileSpreadsheet className="h-4 w-4" />
               <span>Export Corporate Excel (.xlsx)</span>
             </button>
-            {!isZonalHead && (
+            {!isCompanyRootAdmin && (
               <Link
                 href="/field"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 transition hover:bg-emerald-500"
@@ -296,6 +337,15 @@ function AdminDashboardContent({
                 <span>Field App</span>
               </Link>
             )}
+            <button
+              type="button"
+              onClick={() => setShowEditNameModal(true)}
+              title="Edit My Real Name"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/20"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Edit My Name</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowSelfPasswordModal(true)}
@@ -357,23 +407,23 @@ function AdminDashboardContent({
               label: "Employee Access",
               icon: Users,
             },
-            {
-              id: "hierarchy" as AdminTab,
-              label: "Team Hierarchy",
-              icon: GitBranch,
-            },
-            ...(isZonalHead
+            ...(canEditHierarchy
               ? [
                   {
-                    id: "form_builder" as AdminTab,
-                    label: "Form Builder",
-                    icon: ListChecks,
+                    id: "hierarchy" as AdminTab,
+                    label: "Team Hierarchy",
+                    icon: GitBranch,
                   },
                 ]
               : []),
+            {
+              id: "form_builder" as AdminTab,
+              label: "Form Builder",
+              icon: ListChecks,
+            },
           ].map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id;
+            const active = safeActiveTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -404,6 +454,16 @@ function AdminDashboardContent({
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 pt-5 sm:px-6">
+        {!namePromptDismissed &&
+          shouldPromptForRealName(localEmployee, currentPositionLabel) && (
+            <RealNamePromptBanner
+              currentName={localEmployee.name}
+              positionLabel={currentPositionLabel}
+              onEditName={() => setShowEditNameModal(true)}
+              onDismiss={() => setNamePromptDismissed(true)}
+            />
+          )}
+
         {rpcWarning && (
           <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
@@ -435,7 +495,7 @@ function AdminDashboardContent({
           </div>
         )}
 
-        {activeTab === "analytics" ? (
+        {safeActiveTab === "analytics" ? (
           <>
             <AdminFilterBar
               dateFilter={dateFilter}
@@ -452,7 +512,7 @@ function AdminDashboardContent({
               loading={loading}
             />
           </>
-        ) : activeTab === "directory" ? (
+        ) : safeActiveTab === "directory" ? (
           <DirectoryExportTab
             farmers={scopedFarmers}
             retailers={scopedRetailers}
@@ -460,14 +520,23 @@ function AdminDashboardContent({
             loading={loading}
             onOpenExcelExport={() => setShowExcelModal(true)}
           />
-        ) : activeTab === "access" ? (
+        ) : safeActiveTab === "access" ? (
           <EmployeeAccessTab
             employees={scopedEmployees}
             villages={scopedVillages}
-            canEdit={isZonalHead}
+            positions={dataset?.positions ?? []}
+            canEdit={canEditHierarchy}
             currentEmpId={employee.id}
             loading={loading}
             onStatusChanged={handleHierarchySaved}
+            onSelectManage={(emp) => {
+              setBannerNotice(null);
+              setManagingEmployee(emp);
+            }}
+            onOpenCreatePosition={() => {
+              setBannerNotice(null);
+              setShowCreatePositionModal(true);
+            }}
             onRequestTerminate={(emp) => {
               setBannerNotice(null);
               setTerminatingEmployee(emp);
@@ -477,35 +546,55 @@ function AdminDashboardContent({
               setResetPasswordEmployee(emp);
             }}
           />
-        ) : activeTab === "hierarchy" ? (
+        ) : safeActiveTab === "hierarchy" && canEditHierarchy ? (
           <TeamHierarchyTab
             scopedEmployees={scopedEmployees}
             allEmployees={dataset?.employees ?? []}
             villages={scopedVillages}
             activities={scopedActivities}
-            canEditHierarchy={isZonalHead}
+            positions={dataset?.positions ?? []}
+            canEditHierarchy={canEditHierarchy}
             loading={loading}
             onSelectManage={(emp) => {
               setBannerNotice(null);
               setManagingEmployee(emp);
             }}
+            onOpenCreatePosition={() => {
+              setBannerNotice(null);
+              setShowCreatePositionModal(true);
+            }}
+            onReparented={handleHierarchySaved}
           />
-        ) : (
-          <FormBuilderTab companyId={company.id} />
-        )}
+        ) : safeActiveTab === "form_builder" ? (
+          <FormBuilderTab
+            companyId={company.id}
+            initialFields={dataset?.formFields}
+            initialHasSegmentColumn={dataset?.hasFormSegmentColumn ?? true}
+          />
+        ) : null}
       </main>
 
-      {managingEmployee && dataset && (
+      {managingEmployee && dataset && canEditHierarchy && (
         <ManageHierarchyModal
           employee={managingEmployee}
           allEmployees={dataset.employees}
           villages={dataset.villages}
+          positions={dataset.positions ?? []}
           onClose={() => setManagingEmployee(null)}
           onSaved={handleHierarchySaved}
           onRequestTerminate={(emp) => {
             setManagingEmployee(null);
             setTerminatingEmployee(emp);
           }}
+        />
+      )}
+
+      {showCreatePositionModal && dataset && canEditHierarchy && (
+        <CreatePositionModal
+          positions={dataset.positions ?? []}
+          tableAvailable={dataset.positionsTableAvailable ?? false}
+          onClose={() => setShowCreatePositionModal(false)}
+          onChanged={handleHierarchySaved}
         />
       )}
 
@@ -532,11 +621,27 @@ function AdminDashboardContent({
         />
       )}
 
+      {showEditNameModal && (
+        <EditNameModal
+          employee={localEmployee}
+          company={company}
+          positionLabel={currentPositionLabel}
+          onClose={() => setShowEditNameModal(false)}
+          onSaved={(updated) => {
+            setLocalEmployee(updated);
+            setShowEditNameModal(false);
+            setNamePromptDismissed(true);
+            setBannerNotice(`Profile name updated to "${updated.name}".`);
+            void loadData(true);
+          }}
+        />
+      )}
+
       {showSelfPasswordModal && (
         <PasswordModal
           mode="self_change"
-          employee={employee}
-          actorId={employee.id}
+          employee={localEmployee}
+          actorId={localEmployee.id}
           onClose={() => setShowSelfPasswordModal(false)}
           onSuccess={(message) => setBannerNotice(message)}
         />
@@ -549,7 +654,7 @@ function AdminDashboardContent({
           regionName={employee.region_name}
           selectedDistrict={selectedDistrict}
           dateFilter={dateFilter}
-          scopedEmployeeIds={isZonalHead ? null : downlineEmpIds}
+          scopedEmployeeIds={isCompanyRootAdmin ? null : downlineEmpIds}
           onClose={() => setShowExcelModal(false)}
         />
       )}

@@ -18,16 +18,18 @@ import {
 } from "@/lib/adminApi";
 import { getValidManagersForEmployee } from "@/lib/adminAnalytics";
 import {
-  DESIGNATION_OPTIONS,
-  getDesignationBadgeClasses,
-} from "@/lib/adminConstants";
+  getEmployeePositionLabel,
+  getPositionBadgeClasses,
+} from "@/lib/hierarchyPermissions";
+import { DESIGNATION_OPTIONS } from "@/lib/adminConstants";
 import { normalizeAccessStatus } from "@/lib/routing";
-import type { Employee, VillageBeat } from "@/types/database";
+import type { CompanyPosition, Employee, VillageBeat } from "@/types/database";
 
 interface ManageHierarchyModalProps {
   employee: Employee;
   allEmployees: Employee[];
   villages: VillageBeat[];
+  positions: CompanyPosition[];
   onClose: () => void;
   onSaved: (message: string) => void;
   onRequestTerminate?: (employee: Employee) => void;
@@ -37,11 +39,30 @@ export function ManageHierarchyModal({
   employee,
   allEmployees,
   villages,
+  positions,
   onClose,
   onSaved,
   onRequestTerminate,
 }: ManageHierarchyModalProps) {
+  const positionMap = useMemo(
+    () => new Map(positions.map((p) => [p.id, p])),
+    [positions]
+  );
+  const sortedPositions = useMemo(
+    () =>
+      [...positions].sort(
+        (a, b) =>
+          a.rank_level - b.rank_level ||
+          a.position_name.localeCompare(b.position_name)
+      ),
+    [positions]
+  );
+
+  const [fullName, setFullName] = useState<string>(employee.name ?? "");
   const [managerId, setManagerId] = useState<string>(employee.manager_id ?? "");
+  const [positionId, setPositionId] = useState<string>(
+    employee.position_id ?? ""
+  );
   const [designation, setDesignation] = useState<string>(employee.designation);
   const [territoryName, setTerritoryName] = useState<string>(
     employee.territory_name ?? ""
@@ -64,8 +85,8 @@ export function ManageHierarchyModal({
   const [success, setSuccess] = useState<string | null>(null);
 
   const validManagers = useMemo(
-    () => getValidManagersForEmployee(employee, allEmployees),
-    [employee, allEmployees]
+    () => getValidManagersForEmployee(employee, allEmployees, positionMap),
+    [employee, allEmployees, positionMap]
   );
 
   const transferTargets = useMemo(
@@ -104,8 +125,10 @@ export function ManageHierarchyModal({
     setSavingRole(true);
     try {
       await updateEmployeeHierarchy(employee.id, {
+        name: fullName.trim() || employee.name,
         manager_id: managerId || null,
-        designation,
+        designation: designation.trim() || employee.designation,
+        position_id: positionId || null,
         territory_name: territoryName.trim() || null,
       });
       const msg = `Updated hierarchy & role for ${employee.name}.`;
@@ -176,11 +199,12 @@ export function ManageHierarchyModal({
             <h2 className="mt-1 truncate text-lg font-bold">{employee.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
               <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getDesignationBadgeClasses(
-                  employee.designation
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getPositionBadgeClasses(
+                  employee,
+                  positionMap
                 )}`}
               >
-                {employee.designation}
+                {getEmployeePositionLabel(employee, positionMap)}
               </span>
               <span className="text-emerald-100">
                 {employee.emp_code || "No Emp Code"} • {employee.mobile}
@@ -216,8 +240,26 @@ export function ManageHierarchyModal({
           {/* Section 1 & 2: Reporting Manager, Designation, Territory */}
           <section className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
-              1. Reporting Line, Role &amp; Territory
+              1. Personal Name, Reporting Line, Role &amp; Territory
             </h3>
+
+            <div>
+              <label
+                htmlFor="mh-real-name"
+                className="mb-1 block text-xs font-semibold text-slate-700"
+              >
+                Full Name (Real Personal Name)
+              </label>
+              <input
+                id="mh-real-name"
+                type="text"
+                maxLength={80}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="e.g. Rajesh Sharma"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
 
             <div>
               <label
@@ -235,7 +277,7 @@ export function ManageHierarchyModal({
                 <option value="">— No Manager (Top Level / Unassigned) —</option>
                 {validManagers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.designation}
+                    {m.name} ({getEmployeePositionLabel(m, positionMap)}
                     {m.territory_name ? ` • ${m.territory_name}` : ""})
                   </option>
                 ))}
@@ -245,25 +287,64 @@ export function ManageHierarchyModal({
               </p>
             </div>
 
+            {sortedPositions.length > 0 && (
+              <div>
+                <label
+                  htmlFor="mh-position"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
+                  Custom Position (<code className="font-mono">position_id</code>)
+                </label>
+                <select
+                  id="mh-position"
+                  value={positionId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setPositionId(nextId);
+                    const matched = positionMap.get(nextId);
+                    if (matched) {
+                      setDesignation(matched.position_name);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                >
+                  <option value="">— Default / Legacy Designation —</option>
+                  {sortedPositions.map((pos) => (
+                    <option key={pos.id} value={pos.id}>
+                      Rank {pos.rank_level} — {pos.position_name}
+                      {pos.can_edit_hierarchy ? " (Hierarchy Editor)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="mh-designation"
                 className="mb-1 block text-xs font-semibold text-slate-700"
               >
-                Designation (Promote / Update Role)
+                Designation / Role Label
               </label>
-              <select
+              <input
                 id="mh-designation"
+                list="mh-designation-presets"
+                type="text"
                 value={designation}
                 onChange={(e) => setDesignation(e.target.value)}
+                placeholder="e.g. MPSR Head, TBM, FA..."
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-              >
+              />
+              <datalist id="mh-designation-presets">
                 {DESIGNATION_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
-              </select>
+                {sortedPositions.map((pos) => (
+                  <option key={pos.id} value={pos.position_name} />
+                ))}
+              </datalist>
             </div>
 
             <div>

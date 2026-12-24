@@ -68,12 +68,20 @@ function slugifyFieldKey(text: string): string {
 
 interface FormBuilderTabProps {
   companyId: string;
+  initialFields?: FormField[];
+  initialHasSegmentColumn?: boolean;
 }
 
-export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
-  const [fields, setFields] = useState<FormField[]>([]);
-  const [hasSegmentColumn, setHasSegmentColumn] = useState(true);
-  const [loading, setLoading] = useState(true);
+export function FormBuilderTab({
+  companyId,
+  initialFields,
+  initialHasSegmentColumn = true,
+}: FormBuilderTabProps) {
+  const [fields, setFields] = useState<FormField[]>(initialFields ?? []);
+  const [hasSegmentColumn, setHasSegmentColumn] = useState(
+    initialHasSegmentColumn
+  );
+  const [loading, setLoading] = useState(!initialFields);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -255,9 +263,15 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
       setFields(res.fields);
       setHasSegmentColumn(res.hasSegmentColumn);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load form fields."
-      );
+      const rawMsg =
+        err instanceof Error ? err.message : "Failed to load form fields.";
+      if (rawMsg.toLowerCase().includes("permission denied")) {
+        setError(
+          "Unable to load form questions due to database permissions (RLS). Ensure SUPABASE_SERVICE_ROLE_KEY is configured on the server, then tap Retry."
+        );
+      } else {
+        setError(rawMsg);
+      }
     } finally {
       setLoading(false);
     }
@@ -677,9 +691,18 @@ export function FormBuilderTab({ companyId }: FormBuilderTabProps) {
           </label>
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span>{error}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+              <span className="flex min-w-0 flex-1 items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{error}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadFields()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
+              >
+                Retry
+              </button>
             </div>
           )}
 

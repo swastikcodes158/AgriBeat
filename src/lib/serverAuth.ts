@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  canUserEditHierarchy,
+  isCompanyRootAdminUser,
+} from "@/lib/hierarchyPermissions";
+import {
   canAccessAdminDashboard,
   isZonalHeadDesignation,
 } from "@/lib/routing";
@@ -10,8 +14,11 @@ import {
   verifySessionToken,
   type SessionCookiePayload,
 } from "@/lib/sessionCookie";
-import { getSupabaseServerAuthClient } from "@/lib/supabaseAdmin";
-import type { Employee } from "@/types/database";
+import {
+  getSupabaseAdminClient,
+  getSupabaseServerAuthClient,
+} from "@/lib/supabaseAdmin";
+import type { CompanyPosition, Employee } from "@/types/database";
 
 export function isSecureRequest(request: NextRequest): boolean {
   const proto = request.headers.get("x-forwarded-proto");
@@ -177,33 +184,170 @@ export async function requireVerifiedSession(
   return result;
 }
 
+export interface ServerHierarchyPermissions {
+  positions: CompanyPosition[];
+  currentPosition: CompanyPosition | null;
+  canEditHierarchy: boolean;
+  isCompanyRootAdmin: boolean;
+  positionsTableAvailable: boolean;
+}
+
+/**
+ * Loads `company_positions` + current employee's `position_id` / `manager_id`
+ * from Supabase using service_role to enforce hierarchy editor & root scope server-side.
+ * Gracefully degrades if `company_positions` or `employees.position_id` isn't migrated yet.
+ */
+export async function resolveServerHierarchyPermissions(
+  session: SessionCookiePayload
+): Promise<ServerHierarchyPermissions> {
+  const supabase = getSupabaseAdminClient();
+
+  let positions: CompanyPosition[] = [];
+  let positionsTableAvailable = false;
+
+  try {
+    const { data, error } = await supabase
+      .from("company_positions")
+      .select("id, company_id, position_name, rank_level, can_edit_hierarchy, created_at")
+      .eq("company_id", session.company_id)
+      .order("rank_level", { ascending: true })
+      .order("position_name", { ascending: true });
+    if (!error) {
+      positions = (data ?? []) as CompanyPosition[];
+      positionsTableAvailable = true;
+    }
+  } catch {
+    positions = [];
+    positionsTableAvailable = false;
+  }
+
+  let currentPositionId: string | null = null;
+  let currentManagerId: string | null = null;
+  let currentDesignation: string = session.designation;
+
+  try {
+    const primary = await supabase
+      .from("employees")
+      .select("id, designation, manager_id, position_id")
+      .eq("id", session.id)
+      .eq("company_id", session.company_id)
+      .maybeSingle();
+
+    if (!primary.error && primary.data) {
+      const row = primary.data as Record<string, unknown>;
+      currentPositionId =
+        typeof row.position_id === "string" && row.position_id.trim()
+          ? row.position_id.trim()
+          : null;
+      currentManagerId =
+        typeof row.manager_id === "string" && row.manager_id.trim()
+          ? row.manager_id.trim()
+          : null;
+      if (typeof row.designation === "string" && row.designation.trim()) {
+        currentDesignation = row.designation.trim();
+      }
+    } else {
+      const fallback = await supabase
+        .from("employees")
+        .select("id, designation, manager_id")
+        .eq("id", session.id)
+        .eq("company_id", session.company_id)
+        .maybeSingle();
+      if (!fallback.error && fallback.data) {
+        const row = fallback.data as Record<string, unknown>;
+        currentManagerId =
+          typeof row.manager_id === "string" && row.manager_id.trim()
+            ? row.manager_id.trim()
+            : null;
+        if (typeof row.designation === "string" && row.designation.trim()) {
+          currentDesignation = row.designation.trim();
+        }
+      }
+    }
+  } catch {
+    // fallback to session payload
+  }
+
+  const currentPosition = currentPositionId
+    ? (positions.find((p) => p.id === currentPositionId) ?? null)
+    : null;
+
+  const canEditHierarchy = canUserEditHierarchy(
+    currentDesignation,
+    currentPosition
+  );
+  const isCompanyRootAdmin = isCompanyRootAdminUser(
+    { designation: currentDesignation, manager_id: currentManagerId },
+    currentPosition
+  );
+
+  return {
+    positions,
+    currentPosition,
+    canEditHierarchy,
+    isCompanyRootAdmin,
+    positionsTableAvailable,
+  };
+}
+
 export async function requireAdminSession(
   request: NextRequest,
-  options: { requireZonalHead?: boolean } = {}
+  options: { requireZonalHead?: boolean; requireHierarchyEditor?: boolean } = {}
 ): Promise<
-  | { ok: true; session: SessionCookiePayload; employee: Partial<Employee> }
+  | {
+      ok: true;
+      session: SessionCookiePayload;
+      employee: Partial<Employee>;
+      permissions?: ServerHierarchyPermissions;
+    }
   | { ok: false; response: NextResponse }
 > {
   const verified = await requireVerifiedSession(request);
   if (!verified.ok) return verified;
 
+  const needsPermissions =
+    Boolean(options.requireHierarchyEditor) || Boolean(options.requireZonalHead);
+
+  if (needsPermissions) {
+    const permissions = await resolveServerHierarchyPermissions(verified.session);
+    const allowed = options.requireHierarchyEditor
+      ? permissions.canEditHierarchy
+      : permissions.canEditHierarchy ||
+        isZonalHeadDesignation(verified.session.designation);
+
+    if (!allowed) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error:
+              "Forbidden: Only Business Head, South-West Business Head, and MPSR Heads (can_edit_hierarchy) may perform this action.",
+          },
+          { status: 403 }
+        ),
+      };
+    }
+
+    return { ...verified, permissions };
+  }
+
   const { designation } = verified.session;
-  const allowed = options.requireZonalHead
-    ? isZonalHeadDesignation(designation)
-    : canAccessAdminDashboard(designation);
+  const allowed = canAccessAdminDashboard(designation);
 
   if (!allowed) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: options.requireZonalHead
-            ? "Forbidden: Zonal Head privileges required."
-            : "Forbidden: Admin privileges required.",
-        },
-        { status: 403 }
-      ),
-    };
+    const permissions = await resolveServerHierarchyPermissions(verified.session);
+    if (!permissions.canEditHierarchy && !permissions.currentPosition) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error: "Forbidden: Admin privileges required.",
+          },
+          { status: 403 }
+        ),
+      };
+    }
+    return { ...verified, permissions };
   }
 
   return verified;

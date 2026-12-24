@@ -22,6 +22,8 @@ export async function POST(request: NextRequest) {
       activationCode?: unknown;
       realMobile?: unknown;
       newPassword?: unknown;
+      deviceId?: unknown;
+      deviceInfo?: unknown;
     } | null;
 
     const empId = typeof body?.empId === "string" ? body.empId.trim() : "";
@@ -32,6 +34,14 @@ export async function POST(request: NextRequest) {
     );
     const newPassword =
       typeof body?.newPassword === "string" ? body.newPassword.trim() : "";
+    const deviceId =
+      typeof body?.deviceId === "string" && body.deviceId.trim().length > 0
+        ? body.deviceId.trim()
+        : "";
+    const deviceInfo =
+      typeof body?.deviceInfo === "string" && body.deviceInfo.trim().length > 0
+        ? body.deviceInfo.trim().slice(0, 120)
+        : "Unknown Device";
 
     if (!empId) {
       return NextResponse.json(
@@ -145,6 +155,19 @@ export async function POST(request: NextRequest) {
         }),
         secure
       );
+    }
+
+    if (deviceId) {
+      await supabase.rpc("claim_employee_device_lock", {
+        p_emp_id: fullEmployee.id,
+        p_device_id: deviceId,
+        p_device_info: deviceInfo,
+      });
+      fullEmployee = {
+        ...fullEmployee,
+        active_device_id: deviceId,
+        active_device_info: deviceInfo,
+      };
     }
 
     const response = NextResponse.json({

@@ -14,19 +14,25 @@ interface AddVillageModalProps {
   companyId: string;
   empId: string;
   existingVillages: VillageBeat[];
+  scope?: "farmer" | "retailer";
   lang: Lang;
   onClose: () => void;
-  onAdded: (village: VillageBeat) => void;
+  onAdded: (
+    village: VillageBeat,
+    potentials: { rabiPotentialKg: number; kharifPotentialKg: number; scope: "farmer" | "retailer" }
+  ) => void;
 }
 
 export function AddVillageModal({
   companyId,
   empId,
   existingVillages,
+  scope = "farmer",
   lang,
   onClose,
   onAdded,
 }: AddVillageModalProps) {
+  const isRetailerScope = scope === "retailer";
   const districtOptions = useMemo(() => {
     const set = new Set<string>(MPSR_DISTRICTS);
     for (const v of existingVillages) {
@@ -87,8 +93,12 @@ export function AddVillageModal({
     if (rabiPotential.trim() === "" || Number.isNaN(parsedRabi) || parsedRabi < 0) {
       setError(
         lang === "hi"
-          ? "कृपया रबी मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
-          : "Please enter a valid Rabi Corn Potential (in KG, 0 or more)."
+          ? isRetailerScope
+            ? "कृपया रिटेलर क्षमता (रबी) (किलो में) सही संख्या में दर्ज करें।"
+            : "कृपया रबी मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+          : isRetailerScope
+            ? "Please enter a valid Retailer Potential (Rabi) (in KG, 0 or more)."
+            : "Please enter a valid Rabi Corn Potential (in KG, 0 or more)."
       );
       return;
     }
@@ -99,8 +109,12 @@ export function AddVillageModal({
     ) {
       setError(
         lang === "hi"
-          ? "कृपया खरीफ मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
-          : "Please enter a valid Kharif Corn Potential (in KG, 0 or more)."
+          ? isRetailerScope
+            ? "कृपया रिटेलर क्षमता (खरीफ) (किलो में) सही संख्या में दर्ज करें।"
+            : "कृपया खरीफ मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+          : isRetailerScope
+            ? "Please enter a valid Retailer Potential (Kharif) (in KG, 0 or more)."
+            : "Please enter a valid Kharif Corn Potential (in KG, 0 or more)."
       );
       return;
     }
@@ -119,8 +133,13 @@ export function AddVillageModal({
         kharifCornPotentialKg: parsedKharif,
         lat: gps.lat,
         lng: gps.lng,
+        scope,
       });
-      onAdded(created);
+      onAdded(created, {
+        rabiPotentialKg: parsedRabi,
+        kharifPotentialKg: parsedKharif,
+        scope,
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -149,7 +168,18 @@ export function AddVillageModal({
         <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-900 to-emerald-700 px-4 py-3.5 text-white">
           <div className="flex items-center gap-2">
             <MapPinPlus className="h-5 w-5 text-emerald-200" />
-            <h2 className="text-base font-bold">{t(lang, "addVillageTitle")}</h2>
+            <div>
+              <h2 className="text-base font-bold leading-tight">
+                {isRetailerScope
+                  ? t(lang, "retailerVillageTitle")
+                  : t(lang, "addVillageTitle")}
+              </h2>
+              {isRetailerScope && (
+                <p className="text-[10px] font-medium text-emerald-100/90">
+                  {t(lang, "retailerVillageScopeHint")}
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -255,13 +285,16 @@ export function AddVillageModal({
             />
           </div>
 
-          {/* 4. Rabi Corn Potential (in KG) */}
+          {/* 4. Rabi Corn Potential / Retailer Potential (Rabi) (in KG) */}
           <div>
             <label
               htmlFor="add-village-rabi-potential"
               className="mb-1 block text-xs font-bold text-slate-700"
             >
-              {t(lang, "rabiPotentialLabel")} *
+              {isRetailerScope
+                ? t(lang, "retailerRabiPotentialLabel")
+                : t(lang, "rabiPotentialLabel")}{" "}
+              *
             </label>
             <input
               id="add-village-rabi-potential"
@@ -280,13 +313,16 @@ export function AddVillageModal({
             />
           </div>
 
-          {/* 5. Kharif Corn Potential (in KG) */}
+          {/* 5. Kharif Corn Potential / Retailer Potential (Kharif) (in KG) */}
           <div>
             <label
               htmlFor="add-village-kharif-potential"
               className="mb-1 block text-xs font-bold text-slate-700"
             >
-              {t(lang, "kharifPotentialLabel")} *
+              {isRetailerScope
+                ? t(lang, "retailerKharifPotentialLabel")
+                : t(lang, "kharifPotentialLabel")}{" "}
+              *
             </label>
             <input
               id="add-village-kharif-potential"

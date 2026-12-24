@@ -37,8 +37,14 @@ export async function GET(request: NextRequest) {
       .order("sort_order", { ascending: true });
 
     if (fallback.error) {
+      const msg = fallback.error.message;
+      const isPerm = msg.toLowerCase().includes("permission denied");
       return NextResponse.json(
-        { error: `Failed to load form fields: ${fallback.error.message}` },
+        {
+          error: isPerm
+            ? "Permission denied reading form_fields. Verify SUPABASE_SERVICE_ROLE_KEY is set on the server (or grant SELECT to service_role) and tap Retry."
+            : `Failed to load form fields: ${msg}`,
+        },
         { status: 500 }
       );
     }
@@ -61,7 +67,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminSession(request, { requireZonalHead: true });
+  const auth = await requireAdminSession(request);
   if (!auth.ok) return auth.response;
 
   try {
