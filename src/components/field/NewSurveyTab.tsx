@@ -43,6 +43,10 @@ import {
 } from "@/lib/fieldApi";
 import { captureAndVerifyGps } from "@/lib/geo";
 import { t, type Lang } from "@/lib/i18n";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeString,
+} from "@/lib/numberInput";
 import { validateFieldMobile } from "@/lib/mobileValidation";
 import {
   isLikelyNetworkError,
@@ -1560,10 +1564,16 @@ export function NewSurveyTab({
                 id="farmer-acres"
                 type="number"
                 inputMode="decimal"
-                min="0"
+                min={0}
                 step="0.1"
                 value={totalAcres}
-                onChange={(e) => setTotalAcres(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setTotalAcres(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setTotalAcres(clampNonNegativeString(totalAcres))
+                }
                 placeholder="0"
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
               />
@@ -1581,10 +1591,14 @@ export function NewSurveyTab({
                 id="farmer-kh26"
                 type="number"
                 inputMode="numeric"
-                min="0"
+                min={0}
                 step="1"
                 value={kh26Pkts}
-                onChange={(e) => setKh26Pkts(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setKh26Pkts(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() => setKh26Pkts(clampNonNegativeString(kh26Pkts))}
                 className={`min-h-[44px] w-full rounded-xl border px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 ${
                   scanState === "found"
                     ? "border-emerald-200 bg-emerald-50/60"
@@ -1604,10 +1618,16 @@ export function NewSurveyTab({
                 id="farmer-kh27"
                 type="number"
                 inputMode="numeric"
-                min="0"
+                min={0}
                 step="1"
                 value={kh27PlannedPkts}
-                onChange={(e) => setKh27PlannedPkts(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setKh27PlannedPkts(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setKh27PlannedPkts(clampNonNegativeString(kh27PlannedPkts))
+                }
                 className="min-h-[44px] w-full rounded-xl border-2 border-emerald-500 bg-emerald-50/30 px-2.5 text-sm font-bold text-emerald-950 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-600/20"
               />
             </div>
@@ -1707,10 +1727,18 @@ export function NewSurveyTab({
                 id="retailer-rabi-potential"
                 type="number"
                 inputMode="decimal"
-                min="0"
+                min={0}
                 step="any"
                 value={retailerRabiPotential}
-                onChange={(e) => setRetailerRabiPotential(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setRetailerRabiPotential(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setRetailerRabiPotential(
+                    clampNonNegativeString(retailerRabiPotential)
+                  )
+                }
                 placeholder="e.g. 500"
                 className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
               />
@@ -1726,10 +1754,20 @@ export function NewSurveyTab({
                 id="retailer-kharif-potential"
                 type="number"
                 inputMode="decimal"
-                min="0"
+                min={0}
                 step="any"
                 value={retailerKharifPotential}
-                onChange={(e) => setRetailerKharifPotential(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setRetailerKharifPotential(
+                    clampNonNegativeString(e.target.value)
+                  )
+                }
+                onBlur={() =>
+                  setRetailerKharifPotential(
+                    clampNonNegativeString(retailerKharifPotential)
+                  )
+                }
                 placeholder="e.g. 1200"
                 className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
               />

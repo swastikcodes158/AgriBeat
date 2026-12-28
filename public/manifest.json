@@ -1,7 +1,7 @@
 {
   "name": "AgriBeat",
   "short_name": "AgriBeat",
-  "description": "Field Beat, Farmer, Retailer & Group Meeting Survey App for Limagrain India (MPSR)",
+  "description": "Field Activity, Sales Order, Farmer, Retailer & Group Meeting App for Agri-Input Teams",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

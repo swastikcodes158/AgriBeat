@@ -33,6 +33,7 @@ import {
   getStatusBadgeClasses,
   normalizeAccessStatus,
 } from "@/lib/routing";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { CompanyPosition, Employee, VillageBeat } from "@/types/database";
 
 type AccessFilter =
@@ -481,18 +482,16 @@ export function EmployeeAccessTab({
       </section>
 
       {/* Reject Access Request Confirmation Modal */}
-      {rejectingEmployee && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
-          onClick={() => !rejectSaving && setRejectingEmployee(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Reject Access Request"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <StagedModal
+        open={Boolean(rejectingEmployee)}
+        onClose={() => {
+          if (!rejectSaving) setRejectingEmployee(null);
+        }}
+        ariaLabel="Reject Access Request"
+        maxWidthClass="max-w-md"
+      >
+        {rejectingEmployee && (
+          <>
             <div className="flex items-center justify-between gap-2 border-b border-rose-100 bg-rose-50 px-5 py-3.5">
               <div className="flex items-center gap-2 text-rose-900">
                 <XCircle className="h-5 w-5 text-rose-700" />
@@ -565,9 +564,9 @@ export function EmployeeAccessTab({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </StagedModal>
     </div>
   );
 }

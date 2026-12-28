@@ -3,6 +3,10 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, MapPin, MapPinPlus, Search } from "lucide-react";
 import { t, type Lang } from "@/lib/i18n";
+import {
+  formatDistrictVillageLabel,
+  sortVillagesByDistrictAndName,
+} from "@/lib/villageSort";
 import type { VillageBeat } from "@/types/database";
 
 interface VillageBeatSelectorProps {
@@ -18,11 +22,7 @@ interface VillageBeatSelectorProps {
 export function sortVillagesAlphabetically(
   villages: VillageBeat[]
 ): VillageBeat[] {
-  return [...villages].sort((a, b) => {
-    const nameCmp = (a.village_name ?? "").localeCompare(b.village_name ?? "");
-    if (nameCmp !== 0) return nameCmp;
-    return (a.district ?? "").localeCompare(b.district ?? "");
-  });
+  return sortVillagesByDistrictAndName(villages);
 }
 
 export function VillageBeatSelector({
@@ -46,8 +46,7 @@ export function VillageBeatSelector({
     if (!q) return sortedVillages;
     return sortedVillages.filter(
       (v) =>
-        (v.village_name ?? "").toLowerCase().includes(q) ||
-        (v.district ?? "").toLowerCase().includes(q) ||
+        formatDistrictVillageLabel(v).toLowerCase().includes(q) ||
         (v.taluka ?? "").toLowerCase().includes(q)
     );
   }, [searchQuery, sortedVillages]);
@@ -97,7 +96,7 @@ export function VillageBeatSelector({
               <option value="">{t(lang, "chooseVillage")}</option>
               {filteredVillages.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.village_name} — {v.district}
+                  {formatDistrictVillageLabel(v)}
                 </option>
               ))}
             </select>

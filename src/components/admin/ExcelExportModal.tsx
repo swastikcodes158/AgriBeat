@@ -11,6 +11,7 @@ import {
   Loader2,
   X,
 } from "lucide-react";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { DateFilter } from "@/lib/adminConstants";
 import {
   exportCorporateExcelReport,
@@ -77,17 +78,12 @@ export function ExcelExportModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel="Export Excel Report"
+      maxWidthClass="max-w-md"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Export Corporate Excel Report"
-        className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-emerald-900 to-emerald-700 px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
@@ -95,7 +91,7 @@ export function ExcelExportModal({
             </div>
             <div>
               <h2 className="text-base font-bold leading-tight">
-                Export Corporate Excel (.xlsx)
+                Export Excel
               </h2>
               <p className="mt-0.5 text-xs text-emerald-100">
                 5-tab workbook with fresh Supabase data
@@ -232,7 +228,6 @@ export function ExcelExportModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

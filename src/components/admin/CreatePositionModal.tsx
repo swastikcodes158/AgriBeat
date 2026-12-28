@@ -12,6 +12,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { StagedModal } from "@/components/ui/StagedModal";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeString,
+} from "@/lib/numberInput";
 import {
   createCompanyPosition,
   deleteCompanyPosition,
@@ -144,17 +149,12 @@ export function CreatePositionModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel="Custom Position Builder"
+      maxWidthClass="max-w-2xl"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Custom Position Builder"
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-emerald-950 to-emerald-800 px-6 py-4 text-white">
           <div>
@@ -280,11 +280,17 @@ export function CreatePositionModal({
                 <input
                   id="pos-rank"
                   type="number"
-                  min={1}
-                  max={99}
+                  min={0}
+                  step={1}
                   required
                   value={rankLevel}
-                  onChange={(e) => setRankLevel(e.target.value)}
+                  onKeyDown={blockNegativeKeyDown}
+                  onChange={(e) =>
+                    setRankLevel(clampNonNegativeString(e.target.value))
+                  }
+                  onBlur={() =>
+                    setRankLevel(clampNonNegativeString(rankLevel) || "0")
+                  }
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
@@ -409,7 +415,6 @@ export function CreatePositionModal({
             )}
           </section>
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

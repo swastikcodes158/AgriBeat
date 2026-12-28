@@ -108,10 +108,10 @@ export const POSA_MEETING_TYPES = [
 ] as const;
 
 export const GROUP_MEETING_HYBRIDS = [
-  "LG 36815",
-  "LG 36814",
-  "LG 38619",
-  "LG 90462",
+  "AB-101",
+  "AB-204",
+  "AB-309",
+  "AB-412",
 ] as const;
 
 export const RETAILER_KH27_PLAN_OPTIONS = [
@@ -150,15 +150,15 @@ export const FARMER_SEGMENT_OPTIONS = [
   },
   {
     value: "lg_user",
-    label: "LG User",
-    shortLabel: "LG User",
+    label: "User",
+    shortLabel: "User",
     activity_type: "One to One Farmer Visit",
     badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-300",
   },
   {
     value: "lg_non_user",
-    label: "LG Non-User",
-    shortLabel: "LG Non-User",
+    label: "Non-User",
+    shortLabel: "Non-User",
     activity_type: "One to One Farmer Visit",
     badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
   },
@@ -176,6 +176,13 @@ export const FARMER_SEGMENT_OPTIONS = [
     activity_type: "One to One Retailer Visit",
     badgeClass: "bg-cyan-100 text-cyan-900 border-cyan-300",
   },
+  {
+    value: "demo_commercial",
+    label: "Demo / Commercial",
+    shortLabel: "Demo / Commercial",
+    activity_type: "Demo / Commercial Hybrid Visit",
+    badgeClass: "bg-indigo-100 text-indigo-900 border-indigo-300",
+  },
 ] as const;
 
 export type FarmerSegmentValue = (typeof FARMER_SEGMENT_OPTIONS)[number]["value"];
@@ -192,7 +199,7 @@ export const FORM_BUILDER_SECTIONS = [
   },
   {
     id: "lg_user",
-    label: "LG User",
+    label: "User",
     sublabel: "One to One Farmer Visit",
     activity_type: "One to One Farmer Visit",
     farmer_segment: "lg_user",
@@ -200,7 +207,7 @@ export const FORM_BUILDER_SECTIONS = [
   },
   {
     id: "lg_non_user",
-    label: "LG Non-User",
+    label: "Non-User",
     sublabel: "One to One Farmer Visit",
     activity_type: "One to One Farmer Visit",
     farmer_segment: "lg_non_user",
@@ -221,6 +228,14 @@ export const FORM_BUILDER_SECTIONS = [
     activity_type: "One to One Retailer Visit",
     farmer_segment: "retailer_sales_plan",
     badgeClass: "bg-cyan-100 text-cyan-900 border-cyan-300",
+  },
+  {
+    id: "demo_commercial",
+    label: "Demo / Commercial",
+    sublabel: "Demo / Commercial Hybrid Visit",
+    activity_type: "Demo / Commercial Hybrid Visit",
+    farmer_segment: "demo_commercial",
+    badgeClass: "bg-indigo-100 text-indigo-900 border-indigo-300",
   },
 ] as const;
 
@@ -254,6 +269,7 @@ export function normalizeFarmerSegment(
   }
   if (seg === "retailer_pog") return "retailer_pog";
   if (seg === "retailer_sales_plan") return "retailer_sales_plan";
+  if (seg === "demo_commercial" || seg === "demo") return "demo_commercial";
   return "all";
 }
 

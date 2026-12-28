@@ -1,6 +1,7 @@
 import type {
   Activity,
   CompanyPosition,
+  Distributor,
   Employee,
   Farmer,
   FormField,
@@ -143,6 +144,40 @@ export async function reassignVillagesToEmployee(
     }
   );
   return Number(res.movedCount ?? 0);
+}
+
+// ---------- Employee Distributor Assignments (Role / Manager Step 3) ----------
+
+export interface EmployeeDistributorsPayload {
+  distributors: Distributor[];
+  assignedDistributorIds: string[];
+  tablesAvailable: boolean;
+  message?: string;
+}
+
+export async function fetchEmployeeDistributors(
+  empId: string
+): Promise<EmployeeDistributorsPayload> {
+  return apiRequest<EmployeeDistributorsPayload>(
+    `/api/admin/employees/${encodeURIComponent(empId)}/distributors`,
+    {
+      method: "GET",
+      cache: "no-store",
+    }
+  );
+}
+
+export async function setEmployeeDistributors(
+  empId: string,
+  distributorIds: string[]
+): Promise<{ assignedDistributorIds: string[]; method: string }> {
+  return apiRequest<{ assignedDistributorIds: string[]; method: string }>(
+    `/api/admin/employees/${encodeURIComponent(empId)}/distributors`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ distributor_ids: distributorIds }),
+    }
+  );
 }
 
 export async function updateEmployeeAccessStatus(

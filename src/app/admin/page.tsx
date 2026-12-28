@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
+  Building2,
   CheckCircle2,
+  ChevronDown,
   Database,
   FileSpreadsheet,
   GitBranch,
@@ -14,10 +17,13 @@ import {
   ListChecks,
   LogOut,
   Monitor,
+  Package,
   Pencil,
   RefreshCw,
   ShieldCheck,
+  ShoppingCart,
   Smartphone,
+  UserCircle2,
   Users,
   X,
 } from "lucide-react";
@@ -25,15 +31,21 @@ import { AuthGuard } from "@/components/AuthGuard";
 import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
 import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
+import { OriginMenu } from "@/components/ui/OriginMenu";
+import { SyncProgressBar } from "@/components/ui/Skeleton";
+import { useScrollPreservation } from "@/hooks/useScrollPreservation";
 import { shouldPromptForRealName } from "@/lib/profileName";
 import { AdminFilterBar } from "@/components/admin/AdminFilterBar";
 import { AnalyticsOverviewTab } from "@/components/admin/AnalyticsOverviewTab";
 import { CreatePositionModal } from "@/components/admin/CreatePositionModal";
 import { DirectoryExportTab } from "@/components/admin/DirectoryExportTab";
+import { DistributorsAdminTab } from "@/components/admin/DistributorsAdminTab";
 import { EmployeeAccessTab } from "@/components/admin/EmployeeAccessTab";
 import { ExcelExportModal } from "@/components/admin/ExcelExportModal";
 import { FormBuilderTab } from "@/components/admin/FormBuilderTab";
 import { ManageHierarchyModal } from "@/components/admin/ManageHierarchyModal";
+import { ProductsAdminTab } from "@/components/admin/ProductsAdminTab";
+import { SalesOrdersAdminTab } from "@/components/admin/SalesOrdersAdminTab";
 import { TeamHierarchyTab } from "@/components/admin/TeamHierarchyTab";
 import { TerminateEmployeeModal } from "@/components/admin/TerminateEmployeeModal";
 import { fetchAdminDataset, type AdminDataset } from "@/lib/adminApi";
@@ -46,7 +58,15 @@ import { canUserEditHierarchy } from "@/lib/hierarchyPermissions";
 import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import type { Company, Employee } from "@/types/database";
 
-type AdminTab = "analytics" | "directory" | "access" | "hierarchy" | "form_builder";
+type AdminTab =
+  | "analytics"
+  | "sales_orders"
+  | "distributors"
+  | "products"
+  | "directory"
+  | "access"
+  | "hierarchy"
+  | "form_builder";
 
 function AdminDashboardContent({
   employee,
@@ -61,6 +81,7 @@ function AdminDashboardContent({
   onLogout: () => void;
   onRecheck: () => void;
 }) {
+  const router = useRouter();
   const [localEmployee, setLocalEmployee] = useState<Employee>(employee);
   const [showEditNameModal, setShowEditNameModal] = useState(false);
   const [namePromptDismissed, setNamePromptDismissed] = useState(false);
@@ -105,14 +126,38 @@ function AdminDashboardContent({
   const currentPositionLabel =
     dataset?.permissions?.currentPositionName || employee.designation;
 
-  // Guard: only Team Hierarchy is gated behind top-tier hierarchy editor permissions;
+  // Guard: Team Hierarchy, Distributors & Products are strictly Admin-only (canEditHierarchy);
   // Form Builder is available to every user with Admin Dashboard access.
   const safeActiveTab: AdminTab =
-    !canEditHierarchy && activeTab === "hierarchy" ? "analytics" : activeTab;
+    !canEditHierarchy &&
+    (activeTab === "hierarchy" ||
+      activeTab === "distributors" ||
+      activeTab === "products")
+      ? "analytics"
+      : activeTab;
 
-  // Sliding pill measurement for /admin top nav tabs
+  const { saveNow: saveAdminScroll } = useScrollPreservation(
+    `admin:${safeActiveTab}`,
+    !loading
+  );
+
+  // Sliding pill measurement for /admin primary single-row nav tabs + "More" trigger
   const tabsRowRef = useRef<HTMLDivElement | null>(null);
-  const tabBtnRefs = useRef<Partial<Record<AdminTab, HTMLButtonElement | null>>>({});
+  const tabBtnRefs = useRef<
+    Partial<Record<AdminTab | "more", HTMLButtonElement | null>>
+  >({});
+  const moreTabIds = useMemo<AdminTab[]>(
+    () => [
+      "directory",
+      "access",
+      ...(canEditHierarchy ? (["hierarchy"] as AdminTab[]) : []),
+      "form_builder",
+    ],
+    [canEditHierarchy]
+  );
+  const isMoreActive = moreTabIds.includes(safeActiveTab);
+  const pillTargetKey: AdminTab | "more" = isMoreActive ? "more" : safeActiveTab;
+
   const [pillRect, setPillRect] = useState<{
     left: number;
     top: number;
@@ -122,7 +167,7 @@ function AdminDashboardContent({
 
   useEffect(() => {
     const updatePill = () => {
-      const btn = tabBtnRefs.current[safeActiveTab];
+      const btn = tabBtnRefs.current[pillTargetKey];
       const container = tabsRowRef.current;
       if (!btn || !container) return;
       setPillRect({
@@ -138,7 +183,7 @@ function AdminDashboardContent({
       window.clearTimeout(timer);
       window.removeEventListener("resize", updatePill);
     };
-  }, [safeActiveTab, canEditHierarchy]);
+  }, [pillTargetKey, canEditHierarchy]);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -286,174 +331,264 @@ function AdminDashboardContent({
       </div>
 
       {/* Desktop / Laptop Executive Console (>= 1024px) */}
-      <div className="hidden min-h-screen bg-[#f4f7f5] pb-12 lg:block">
-      {/* Executive Header */}
-      <header className="sticky top-0 z-30 border-b border-emerald-950/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-800 text-white shadow-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20">
+      <div data-app-shell className="hidden min-h-screen bg-[#f4f7f5] pb-12 lg:block">
+      {/* Single-Row Executive Header with Origin-Aware Menus */}
+      <header className="sticky top-0 z-40 border-b border-emerald-950/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-800 text-white shadow-sm">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+          {/* Left: Compact Brand */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-bold leading-tight sm:text-lg">
-                  AgriBeat Executive Console
-                </h1>
-                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-950">
-                  {isCompanyRootAdmin
-                    ? "Company-Wide Rollup"
-                    : canEditHierarchy
-                      ? "Top-Tier Downline Rollup"
-                      : "Downline Scope"}
-                </span>
-              </div>
-              <p className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-100">
-                <strong className="font-bold text-white">{localEmployee.name}</strong>
-                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-50">
-                  {currentPositionLabel}
-                </span>
-                <span className="opacity-80">
-                  • {company.code} ({localEmployee.region_name})
-                </span>
+            <div className="leading-tight">
+              <h1 className="whitespace-nowrap text-sm font-extrabold">
+                AgriBeat Executive
+              </h1>
+              <p className="max-w-[160px] truncate text-[10px] font-medium text-emerald-100/90">
+                {typeof company.name === "string" && company.name.trim()
+                  ? company.name.trim()
+                  : "AgriBeat"}{" "}
+                • {localEmployee.region_name}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Center: Top 4 Primary Tabs + Origin-Aware "More" Menu */}
+          <nav
+            ref={tabsRowRef}
+            aria-label="Executive console navigation"
+            className="no-scrollbar relative flex min-w-0 shrink items-center gap-1 overflow-x-auto"
+          >
+            {pillRect && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 rounded-xl bg-white/15 ring-1 ring-white/25 transition-all duration-[250ms] ease-out will-change-transform"
+                style={{
+                  width: `${pillRect.width}px`,
+                  height: `${pillRect.height}px`,
+                  transform: `translate3d(${pillRect.left}px, ${pillRect.top}px, 0)`,
+                }}
+              />
+            )}
+            {[
+              {
+                id: "analytics" as AdminTab,
+                label: "Executive Analytics",
+                icon: BarChart3,
+              },
+              {
+                id: "sales_orders" as AdminTab,
+                label: "Sales Orders",
+                icon: ShoppingCart,
+              },
+              ...(canEditHierarchy
+                ? [
+                    {
+                      id: "distributors" as AdminTab,
+                      label: "Distributors",
+                      icon: Building2,
+                    },
+                    {
+                      id: "products" as AdminTab,
+                      label: "Products",
+                      icon: Package,
+                    },
+                  ]
+                : []),
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = safeActiveTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabBtnRefs.current[tab.id] = el;
+                  }}
+                  type="button"
+                  onClick={() => {
+                    saveAdminScroll();
+                    setActiveTab(tab.id);
+                  }}
+                  className={`relative z-10 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-colors duration-200 ${
+                    active
+                      ? "text-white"
+                      : "text-emerald-100/80 hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+
+            {/* Origin-Aware "More" Menu */}
+            <OriginMenu
+              align="left"
+              menuWidthClass="w-60"
+              ariaLabel="More admin views"
+              onTriggerNode={(el) => {
+                tabBtnRefs.current.more = el;
+              }}
+              triggerClassName={`relative z-10 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-colors duration-200 ${
+                isMoreActive
+                  ? "text-white"
+                  : "text-emerald-100/80 hover:text-white"
+              }`}
+              triggerContent={
+                <>
+                  <span>
+                    {safeActiveTab === "directory"
+                      ? "Directory & Export"
+                      : safeActiveTab === "access"
+                        ? "Employee Access"
+                        : safeActiveTab === "hierarchy"
+                          ? "Team Hierarchy"
+                          : safeActiveTab === "form_builder"
+                            ? "Form Builder"
+                            : "More"}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              }
+              items={[
+                {
+                  id: "directory",
+                  label: "Directory & Export",
+                  icon: <Database className="h-4 w-4 text-emerald-700" />,
+                  active: safeActiveTab === "directory",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("directory");
+                  },
+                },
+                {
+                  id: "access",
+                  label: "Employee Access",
+                  icon: <Users className="h-4 w-4 text-emerald-700" />,
+                  active: safeActiveTab === "access",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("access");
+                  },
+                },
+                ...(canEditHierarchy
+                  ? [
+                      {
+                        id: "hierarchy",
+                        label: "Team Hierarchy",
+                        icon: <GitBranch className="h-4 w-4 text-emerald-700" />,
+                        active: safeActiveTab === "hierarchy",
+                        onSelect: () => {
+                          saveAdminScroll();
+                          setActiveTab("hierarchy");
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  id: "form_builder",
+                  label: "Form Builder",
+                  icon: <ListChecks className="h-4 w-4 text-emerald-700" />,
+                  active: safeActiveTab === "form_builder",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("form_builder");
+                  },
+                },
+              ]}
+            />
+          </nav>
+
+          {/* Right: Primary Excel CTA + Origin-Aware "Account" Popover */}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setShowExcelModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-extrabold text-emerald-950 shadow-sm ring-1 ring-emerald-300 transition hover:bg-emerald-400"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-emerald-950 shadow-sm ring-1 ring-emerald-200 transition hover:bg-emerald-300"
             >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Export Corporate Excel (.xlsx)</span>
+              <FileSpreadsheet className="h-4 w-4 shrink-0" />
+              <span>Export Excel</span>
             </button>
-            {!isCompanyRootAdmin && (
-              <Link
-                href="/field"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 transition hover:bg-emerald-500"
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span>Field App</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowEditNameModal(true)}
-              title="Edit My Real Name"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/20"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Edit My Name</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSelfPasswordModal(true)}
-              title="Change Password"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/20"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Password</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRecheck}
-              title="Re-run expire_temporary_employees() RPC"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/20"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Expiry Check</span>
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/25"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Logout</span>
-            </button>
-          </div>
-        </div>
 
-        {/* Navigation Tabs with Tap Pill Glide (no right-edge clipping, single floating pill) */}
-        <div
-          ref={tabsRowRef}
-          className="no-scrollbar relative mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 sm:px-6 md:flex-wrap"
-        >
-          {pillRect && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-0 top-0 rounded-xl bg-white/15 ring-1 ring-white/25 transition-all duration-[250ms] ease-out will-change-transform"
-              style={{
-                width: `${pillRect.width}px`,
-                height: `${pillRect.height}px`,
-                transform: `translate3d(${pillRect.left}px, ${pillRect.top}px, 0)`,
+            <OriginMenu
+              align="right"
+              menuWidthClass="w-64"
+              ariaLabel="Account actions"
+              onNavigate={(href) => {
+                saveAdminScroll();
+                router.push(href);
               }}
+              triggerClassName="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white ring-1 ring-white/20 transition hover:bg-white/25"
+              triggerContent={
+                <>
+                  <UserCircle2 className="h-4 w-4 shrink-0" />
+                  <span className="max-w-[110px] truncate">{localEmployee.name}</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              }
+              header={
+                <div className="border-b border-slate-100 px-3 py-2.5">
+                  <p className="truncate text-xs font-extrabold text-slate-900">
+                    {localEmployee.name}
+                  </p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-800">
+                      {currentPositionLabel}
+                    </span>
+                    <span>
+                      {isCompanyRootAdmin ? "Company-Wide" : "Downline Scope"}
+                    </span>
+                  </p>
+                </div>
+              }
+              items={[
+                ...(!isCompanyRootAdmin
+                  ? [
+                      {
+                        id: "field-app",
+                        label: "Open Field App",
+                        icon: <Smartphone className="h-4 w-4 text-emerald-700" />,
+                        href: "/field",
+                      },
+                    ]
+                  : []),
+                {
+                  id: "edit-name",
+                  label: "Edit My Name",
+                  icon: <Pencil className="h-4 w-4 text-slate-500" />,
+                  onSelect: () => setShowEditNameModal(true),
+                },
+                {
+                  id: "password",
+                  label: "Change Password",
+                  icon: <KeyRound className="h-4 w-4 text-slate-500" />,
+                  onSelect: () => setShowSelfPasswordModal(true),
+                },
+                {
+                  id: "expiry-check",
+                  label: "Expiry Check",
+                  icon: <RefreshCw className="h-4 w-4 text-slate-500" />,
+                  onSelect: onRecheck,
+                },
+                {
+                  id: "logout",
+                  label: "Logout",
+                  icon: <LogOut className="h-4 w-4" />,
+                  danger: true,
+                  dividerBefore: true,
+                  onSelect: onLogout,
+                },
+              ]}
             />
-          )}
-          {[
-            {
-              id: "analytics" as AdminTab,
-              label: "Executive Analytics",
-              icon: BarChart3,
-            },
-            {
-              id: "directory" as AdminTab,
-              label: "Directory & Export",
-              icon: Database,
-            },
-            {
-              id: "access" as AdminTab,
-              label: "Employee Access",
-              icon: Users,
-            },
-            ...(canEditHierarchy
-              ? [
-                  {
-                    id: "hierarchy" as AdminTab,
-                    label: "Team Hierarchy",
-                    icon: GitBranch,
-                  },
-                ]
-              : []),
-            {
-              id: "form_builder" as AdminTab,
-              label: "Form Builder",
-              icon: ListChecks,
-            },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = safeActiveTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabBtnRefs.current[tab.id] = el;
-                }}
-                type="button"
-                onClick={(e) => {
-                  setActiveTab(tab.id);
-                  e.currentTarget.scrollIntoView({
-                    behavior: "smooth",
-                    inline: "nearest",
-                    block: "nearest",
-                  });
-                }}
-                className={`relative z-10 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition-colors duration-200 sm:text-sm ${
-                  active
-                    ? "text-white"
-                    : "text-emerald-100/80 hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 pt-5 sm:px-6">
+        <SyncProgressBar
+          active={loading || refreshing}
+          label="Syncing dashboard..."
+        />
         {!namePromptDismissed &&
           shouldPromptForRealName(localEmployee, currentPositionLabel) && (
             <RealNamePromptBanner
@@ -512,6 +647,18 @@ function AdminDashboardContent({
               loading={loading}
             />
           </>
+        ) : safeActiveTab === "sales_orders" ? (
+          <SalesOrdersAdminTab
+            companyName={
+              typeof company.name === "string" && company.name.trim()
+                ? company.name.trim()
+                : "AgriBeat"
+            }
+          />
+        ) : safeActiveTab === "distributors" && canEditHierarchy ? (
+          <DistributorsAdminTab employees={scopedEmployees} />
+        ) : safeActiveTab === "products" && canEditHierarchy ? (
+          <ProductsAdminTab />
         ) : safeActiveTab === "directory" ? (
           <DirectoryExportTab
             farmers={scopedFarmers}

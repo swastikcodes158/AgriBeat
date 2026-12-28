@@ -178,10 +178,10 @@ export function AnalyticsOverviewTab({
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800">
-              LG User: {kpis.lgUsersCount.toLocaleString("en-IN")}
+              User: {kpis.lgUsersCount.toLocaleString("en-IN")}
             </span>
             <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
-              LG Non-User: {kpis.lgNonUsersCount.toLocaleString("en-IN")}
+              Non-User: {kpis.lgNonUsersCount.toLocaleString("en-IN")}
             </span>
             <span className="rounded-full bg-teal-50 px-2 py-0.5 font-bold text-teal-800">
               Total: {kpis.farmersSurveyedCount.toLocaleString("en-IN")}

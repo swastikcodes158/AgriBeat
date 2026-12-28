@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { AlertCircle, Loader2, MapPin, UserX, X } from "lucide-react";
 import { terminateEmployeeAndTransferVillages } from "@/lib/adminApi";
 import { normalizeAccessStatus } from "@/lib/routing";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { Employee, VillageBeat } from "@/types/database";
 
 interface TerminateEmployeeModalProps {
@@ -79,17 +80,12 @@ export function TerminateEmployeeModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel={`Terminate ${employee.name}`}
+      maxWidthClass="max-w-md"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Terminate ${employee.name}`}
-        className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-start justify-between gap-3 border-b border-rose-200 bg-rose-50 px-5 py-4">
           <div className="flex items-start gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-900 text-white">
@@ -188,7 +184,6 @@ export function TerminateEmployeeModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Loader2, Pencil, User, X } from "lucide-reac
 import { saveSession } from "@/lib/auth";
 import { saveAuthSnapshot } from "@/lib/offlineCache";
 import { validateRealName } from "@/lib/profileName";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { Lang } from "@/lib/i18n";
 import type { Company, Employee } from "@/types/database";
 
@@ -88,17 +89,14 @@ export function EditNameModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
-      onClick={() => !saving && onClose()}
+    <StagedModal
+      open
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      ariaLabel={isHi ? "नाम बदलें" : "Edit My Name"}
+      maxWidthClass="max-w-md"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isHi ? "नाम बदलें" : "Edit My Name"}
-        className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-900 to-emerald-700 px-5 py-3.5 text-white">
           <div className="flex items-center gap-2">
             <Pencil className="h-4 w-4 text-emerald-200" />
@@ -194,7 +192,6 @@ export function EditNameModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

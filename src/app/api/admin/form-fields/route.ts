@@ -139,7 +139,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const sortOrder = Number(body?.sort_order ?? 1);
+    const rawSortOrder = Number(body?.sort_order ?? 0);
+    if (
+      !Number.isFinite(rawSortOrder) ||
+      !Number.isInteger(rawSortOrder) ||
+      rawSortOrder < 0
+    ) {
+      return NextResponse.json(
+        { error: "sort_order must be a non-negative integer (0 or more)." },
+        { status: 400 }
+      );
+    }
+    const sortOrder = rawSortOrder;
     const isRequired = Boolean(body?.is_required);
 
     const rowsToInsert = targets.map((t) => ({

@@ -1,7 +1,33 @@
-export const COMPANY_CODE = "LIMAGRAIN";
-export const REGION_NAME = "MPSR";
+export const DEMO_COMPANY_ID = "11111111-1111-4111-8111-111111111111";
+export const DEMO_COMPANY_CODE = "AGRIBEAT_DEMO";
+export const DEMO_COMPANY_NAME = "AgriBeat Demo Seeds";
+export const DEFAULT_COMPANY_NAME = "AgriBeat";
 
-export const SESSION_STORAGE_KEY = "agribeat_mpsr_session_v1";
+export const COMPANY_CODE = DEMO_COMPANY_CODE;
+export const REGION_NAME = "West Zone";
+
+export const DEMO_ACCOUNTS = [
+  {
+    id: "demo-admin",
+    label: "Demo Admin (/admin)",
+    name: "Aarav Mehta (Demo Admin)",
+    designation: "Business Head",
+    mobile: "9000000001",
+    password: "Demo@1234",
+    route: "/admin" as const,
+  },
+  {
+    id: "demo-field",
+    label: "Demo Field (/field)",
+    name: "Rohan Verma (Demo TBM/SO)",
+    designation: "TBM",
+    mobile: "9000000002",
+    password: "Demo@1234",
+    route: "/field" as const,
+  },
+] as const;
+
+export const SESSION_STORAGE_KEY = "agribeat_session_v1";
 export const FIELD_SESSION_STORAGE_KEY = "agribeat_field_session";
 
 export const EMPLOYEE_COLUMNS =
@@ -14,11 +40,6 @@ export const SELF_REGISTER_DESIGNATIONS = [
   { value: "SO_SA", label: "Sales Officer / SA", shortLabel: "SO_SA" },
 ] as const;
 
-/**
- * Values sent to `employees.employment_type` on self-registration.
- * Change `value` here if your Supabase schema uses display labels instead
- * (e.g., "Permanent" / "1-Month Temporary").
- */
 export const EMPLOYMENT_TYPE_OPTIONS = [
   {
     value: "permanent",

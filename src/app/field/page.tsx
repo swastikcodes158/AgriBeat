@@ -20,6 +20,7 @@ import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
 import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
+import { SalesOrdersTab } from "@/components/field/SalesOrdersTab";
 import { SurveyConfirmOverlay } from "@/components/field/SurveyConfirmOverlay";
 import {
   SurveyToast,
@@ -35,6 +36,10 @@ import {
 } from "@/lib/fieldApi";
 import { LANG_STORAGE_KEY } from "@/lib/fieldConstants";
 import type { Lang } from "@/lib/i18n";
+import {
+  resetScrollPosition,
+  useScrollPreservation,
+} from "@/hooks/useScrollPreservation";
 import {
   clearAuthSnapshot,
   loadCachedDirectory,
@@ -77,6 +82,11 @@ function FieldAppContent({
   const [drilldownCategory, setDrilldownCategory] =
     useState<DrilldownCategory | null>(null);
   const [showExitModal, setShowExitModal] = useState(false);
+
+  const { saveNow: saveFieldScroll } = useScrollPreservation(
+    `field:${activeTab}`,
+    true
+  );
 
   // Refs synced for Back-button popstate priority handling
   const drilldownRef = useRef<DrilldownCategory | null>(null);
@@ -431,13 +441,14 @@ function FieldAppContent({
   }
 
   function handleStartSurveyInVillage(villageId: string) {
+    saveFieldScroll();
     setSelectedVillageId(villageId);
+    resetScrollPosition("field:survey");
     setActiveTab("survey");
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
-    <div className="min-h-screen bg-[#f0f4f1] pb-[74px]">
+    <div data-app-shell className="min-h-screen bg-[#f0f4f1] pb-[74px]">
       <FieldHeader
         employee={localEmployee}
         totalPoints={totalPoints}
@@ -453,6 +464,12 @@ function FieldAppContent({
         payload={confirmOverlay}
         lang={lang}
         onDismiss={() => setConfirmOverlay(null)}
+        onLogAnother={() => {
+          setConfirmOverlay(null);
+          resetScrollPosition("field:survey");
+          setActiveTab("survey");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
       />
 
       <SurveyToast
@@ -500,8 +517,9 @@ function FieldAppContent({
             isOnline={isOnline}
             lang={lang}
             onStartNewSurvey={() => {
+              saveFieldScroll();
+              resetScrollPosition("field:survey");
               setActiveTab("survey");
-              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onStartSurveyInVillage={handleStartSurveyInVillage}
             onOpenDrilldown={(category) => setDrilldownCategory(category)}
@@ -545,6 +563,14 @@ function FieldAppContent({
           />
         </div>
 
+        {activeTab === "orders" && (
+          <SalesOrdersTab
+            employee={localEmployee}
+            company={company}
+            lang={lang}
+          />
+        )}
+
         {activeTab === "beat" && (
           <MyBeatTab
             companyId={company.id}
@@ -574,8 +600,8 @@ function FieldAppContent({
         activeTab={activeTab}
         lang={lang}
         onChangeTab={(tab) => {
+          saveFieldScroll();
           setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: "smooth" });
         }}
       />
 

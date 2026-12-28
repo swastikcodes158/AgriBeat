@@ -20,7 +20,10 @@ import {
 } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
 import { OdometerNumber } from "@/components/OdometerNumber";
-import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
+import {
+  formatDistrictVillageLabel,
+  sortVillagesByDistrictAndName,
+} from "@/lib/villageSort";
 import type { Company, Employee, VillageBeat } from "@/types/database";
 
 interface DashboardTabProps {
@@ -99,7 +102,7 @@ export function DashboardTab({
     (metrics?.presaCount ?? 0) + (metrics?.posaCount ?? 0);
 
   const quickVillages = useMemo(
-    () => sortVillagesAlphabetically(assignedVillages).slice(0, 6),
+    () => sortVillagesByDistrictAndName(assignedVillages).slice(0, 6),
     [assignedVillages]
   );
 
@@ -335,7 +338,7 @@ export function DashboardTab({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <p className="truncate text-sm font-bold text-slate-900">
-                        {village.village_name}
+                        {formatDistrictVillageLabel(village)}
                       </p>
                       {visited && (
                         <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800">
@@ -343,10 +346,11 @@ export function DashboardTab({
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-[11px] text-slate-500">
-                      {village.district}
-                      {village.taluka ? ` • ${village.taluka}` : ""}
-                    </p>
+                    {village.taluka && (
+                      <p className="truncate text-[11px] text-slate-500">
+                        {village.taluka}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

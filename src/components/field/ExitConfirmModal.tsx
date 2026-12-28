@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
 import { LogOut, ShieldAlert } from "lucide-react";
+import { StagedModal } from "@/components/ui/StagedModal";
 import { t, type Lang } from "@/lib/i18n";
 
 interface ExitConfirmModalProps {
@@ -15,26 +15,14 @@ export function ExitConfirmModal({
   onStay,
   onLogout,
 }: ExitConfirmModalProps) {
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, []);
-
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
-      onClick={onStay}
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="exit-confirm-title"
+    <StagedModal
+      open
+      onClose={onStay}
+      ariaLabel={t(lang, "exitTitle")}
+      maxWidthClass="max-w-[360px]"
+      panelClassName="border border-slate-200 p-5"
     >
-      <div
-        className="w-full max-w-[360px] overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
           <ShieldAlert className="h-6 w-6" />
         </div>
@@ -68,7 +56,6 @@ export function ExitConfirmModal({
             <span>{t(lang, "exitLogoutBtn")}</span>
           </button>
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

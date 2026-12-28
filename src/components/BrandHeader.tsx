@@ -9,7 +9,7 @@ interface BrandHeaderProps {
 
 export function BrandHeader({
   supabaseReady,
-  subtitle = "Limagrain India • MPSR Region",
+  subtitle = "Field Activity & Sales Order Platform",
 }: BrandHeaderProps) {
   return (
     <div className="flex flex-col items-center text-center">

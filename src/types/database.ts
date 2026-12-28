@@ -175,6 +175,118 @@ export type Activity = {
   created_at?: string | null;
 };
 
+export type SalesOrderStatus =
+  | "PENDING_ADMIN_APPROVAL"
+  | "PENDING_TBM_APPROVAL"
+  | "APPROVED_SENT_TO_STOCK_POINT"
+  | "REJECTED"
+  | "DISPATCHED";
+
+export type Product = {
+  id: string;
+  company_id: string;
+  name: string;
+  product_code: string | null;
+  crop_name: string;
+  packing_types: string[];
+  is_active: boolean;
+  created_at?: string;
+};
+
+export type SalesOrderLineItem = {
+  product_id?: string | null;
+  product_name?: string | null;
+  hybrid_name: string;
+  crop: string;
+  packing_type?: string | null;
+  qty_packets?: number;
+  qty?: number;
+  quantity?: number;
+  quantity_packets: number;
+  rate: number;
+  amount: number;
+};
+
+export type Distributor = {
+  id: string;
+  company_id: string;
+  name: string;
+  distributor_code: string | null;
+  mobile: string | null;
+  territory_name: string | null;
+  default_stock_point_name: string | null;
+  default_stock_point_contact: string | null;
+  is_active: boolean;
+  created_at?: string;
+  assigned_employee_ids?: string[];
+};
+
+export type DistributorEmployeeAssignment = {
+  id: string;
+  company_id: string;
+  distributor_id: string;
+  employee_id: string;
+  assigned_by?: string | null;
+  created_at?: string;
+};
+
+export type SalesOrder = {
+  id: string;
+  company_id: string;
+  order_number: string;
+  distributor_id?: string | null;
+  distributor_name: string;
+  distributor_mobile: string | null;
+  territory: string | null;
+  stock_point_name: string;
+  stock_point_contact: string | null;
+  items_json: SalesOrderLineItem[];
+  total_packets: number;
+  total_amount: number;
+  original_total_packets?: number | null;
+  edited_by?: string | null;
+  edited_by_name?: string | null;
+  edited_at?: string | null;
+  edit_notes?: string | null;
+  remarks: string | null;
+  status: SalesOrderStatus | string;
+  created_by: string;
+  created_by_name?: string | null;
+  created_by_role?: string | null;
+  approver_tbm_id: string | null;
+  approver_tbm_name?: string | null;
+  approved_at: string | null;
+  rejected_at: string | null;
+  rejected_by?: string | null;
+  rejection_reason: string | null;
+  stock_point_notified_at: string | null;
+  dispatched_at: string | null;
+  created_at: string;
+};
+
+export type StockPointNotificationStatus =
+  | "SENT"
+  | "ACKNOWLEDGED"
+  | "DISPATCHED";
+
+export type StockPointNotification = {
+  id: string;
+  company_id: string;
+  sales_order_id: string;
+  order_number: string;
+  stock_point_name: string;
+  stock_point_contact: string | null;
+  distributor_name: string;
+  total_packets: number;
+  total_amount: number;
+  summary_text: string;
+  status: StockPointNotificationStatus | string;
+  notified_by: string | null;
+  notified_by_name?: string | null;
+  notified_at: string;
+  acknowledged_at: string | null;
+};
+
 export type EmployeeInsert = {
   company_id: string;
   emp_code?: string | null;
@@ -238,6 +350,36 @@ export type Database = {
         Row: Activity;
         Insert: Partial<Activity>;
         Update: Partial<Activity>;
+        Relationships: [];
+      };
+      sales_orders: {
+        Row: SalesOrder;
+        Insert: Partial<SalesOrder>;
+        Update: Partial<SalesOrder>;
+        Relationships: [];
+      };
+      stock_point_notifications: {
+        Row: StockPointNotification;
+        Insert: Partial<StockPointNotification>;
+        Update: Partial<StockPointNotification>;
+        Relationships: [];
+      };
+      distributors: {
+        Row: Distributor;
+        Insert: Partial<Distributor>;
+        Update: Partial<Distributor>;
+        Relationships: [];
+      };
+      distributor_employee_assignments: {
+        Row: DistributorEmployeeAssignment;
+        Insert: Partial<DistributorEmployeeAssignment>;
+        Update: Partial<DistributorEmployeeAssignment>;
+        Relationships: [];
+      };
+      products: {
+        Row: Product;
+        Insert: Partial<Product>;
+        Update: Partial<Product>;
         Relationships: [];
       };
     };
@@ -386,6 +528,15 @@ export type Database = {
           | VillageBeat
           | VillageBeat[]
           | null;
+      };
+      set_employee_distributors: {
+        Args: {
+          p_company_id: string;
+          p_emp_id: string;
+          p_distributor_ids: string[];
+          p_assigned_by?: string | null;
+        };
+        Returns: unknown;
       };
     };
     Enums: Record<string, never>;

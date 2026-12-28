@@ -19,11 +19,9 @@ import {
   clearServerSessionCookie,
   clearSession,
   createServerSessionCookie,
-  fetchMpsrEmployees,
   isDemoModeEnabled,
   loginWithMobilePassword,
   readSession,
-  sortDemoEmployees,
   verifyActiveDeviceLock,
   verifyStoredSession,
 } from "@/lib/auth";
@@ -56,9 +54,6 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const [demoEmployees, setDemoEmployees] = useState<Employee[]>([]);
-  const [demoLoading, setDemoLoading] = useState(false);
-  const [demoError, setDemoError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [refreshingGate, setRefreshingGate] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -127,28 +122,8 @@ export default function LoginPage() {
   }, [router, supabaseReady]);
 
   const loadDemoUsers = useCallback(async () => {
-    if (!supabaseReady || !demoEnabled) return;
-    setDemoLoading(true);
-    setDemoError(null);
-    try {
-      const { employees } = await fetchMpsrEmployees();
-      setDemoEmployees(sortDemoEmployees(employees));
-    } catch (err) {
-      setDemoError(
-        err instanceof Error ? err.message : "Failed to load seeded employees."
-      );
-    } finally {
-      setDemoLoading(false);
-    }
-  }, [demoEnabled, supabaseReady]);
-
-  useEffect(() => {
-    if (!supabaseReady || !demoEnabled) return;
-    const timer = window.setTimeout(() => {
-      void loadDemoUsers();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [demoEnabled, loadDemoUsers, supabaseReady]);
+    // Clean 2-account static switcher requires no remote listing call
+  }, []);
 
   async function executeLogin(
     targetMobile: string,
@@ -220,9 +195,11 @@ export default function LoginPage() {
     void executeLogin(mobile, password);
   }
 
-  function handleSelectDemo(employee: Employee) {
-    setMobile(normalizeMobileInput(employee.mobile));
+  function handleSelectDemoAccount(demoMobile: string, demoPassword: string) {
+    setMobile(normalizeMobileInput(demoMobile));
+    setPassword(demoPassword);
     setLoginError(null);
+    setDeviceLockedInfo(null);
   }
 
   function handleRegistered(employee: Employee) {
@@ -329,13 +306,9 @@ export default function LoginPage() {
                   {demoEnabled && (
                     <>
                       <DemoLoginSwitcher
-                        employees={demoEmployees}
-                        loading={demoLoading}
-                        error={demoError}
                         selectedMobile={mobile}
                         supabaseReady={supabaseReady}
-                        onSelect={handleSelectDemo}
-                        onReload={() => void loadDemoUsers()}
+                        onSelectAccount={handleSelectDemoAccount}
                       />
 
                       <div className="relative">
@@ -509,7 +482,7 @@ export default function LoginPage() {
         )}
 
         <p className="text-center text-xs text-slate-500">
-          AgriBeat • Limagrain India (MPSR) • Field &amp; Admin Portal
+          AgriBeat • Field Activity &amp; Sales Order Portal
         </p>
       </div>
     </main>

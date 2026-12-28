@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { COMPANY_CODE, EMPLOYEE_COLUMNS } from "@/lib/constants";
+import { COMPANY_CODE, DEMO_COMPANY_ID, EMPLOYEE_COLUMNS } from "@/lib/constants";
 import {
   clearSessionCookieOnResponse,
   extractEmployeeFromRpc,
@@ -75,21 +75,39 @@ export async function POST(request: NextRequest) {
 
     const supabase = getSupabaseServerAuthClient();
 
-    const { data: companyData, error: companyErr } = await supabase
-      .from("companies")
-      .select("*")
-      .eq("code", COMPANY_CODE)
-      .maybeSingle();
-
-    if (companyErr || !companyData) {
-      return NextResponse.json(
-        {
-          error:
-            companyErr?.message ||
-            `Company with code '${COMPANY_CODE}' was not found.`,
-        },
-        { status: 500 }
-      );
+    let companyData = (
+      await supabase
+        .from("companies")
+        .select("*")
+        .eq("id", DEMO_COMPANY_ID)
+        .maybeSingle()
+    ).data;
+    if (!companyData) {
+      companyData = (
+        await supabase
+          .from("companies")
+          .select("*")
+          .eq("code", COMPANY_CODE)
+          .maybeSingle()
+      ).data;
+    }
+    if (!companyData) {
+      const firstRes = await supabase
+        .from("companies")
+        .select("*")
+        .limit(1)
+        .maybeSingle();
+      companyData = firstRes.data;
+      if (firstRes.error || !companyData) {
+        return NextResponse.json(
+          {
+            error:
+              firstRes.error?.message ||
+              "No company tenant was found in public.companies.",
+          },
+          { status: 500 }
+        );
+      }
     }
 
     const { data, error } = await supabase.rpc("claim_employee_profile", {

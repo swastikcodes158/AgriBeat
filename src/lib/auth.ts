@@ -1,5 +1,6 @@
 import {
   COMPANY_CODE,
+  DEMO_COMPANY_ID,
   EMPLOYEE_COLUMNS,
   FIELD_SESSION_STORAGE_KEY,
   REGION_NAME,
@@ -33,7 +34,7 @@ export function isDemoModeEnabled(): boolean {
  * Generates an easy-to-type 8-character strong password (e.g., Lg@48291).
  */
 export function generateEasyStrongPassword(): string {
-  const prefixes = ["Lg", "Ag", "Kp", "Mp"];
+  const prefixes = ["Ab", "Ag", "Kp", "Sd"];
   const symbols = ["@", "#", "$", "*"];
   const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
   const symbol = symbols[Math.floor(Math.random() * symbols.length)];
@@ -338,23 +339,36 @@ export function clearSession(): void {
   window.localStorage.removeItem(FIELD_SESSION_STORAGE_KEY);
 }
 
-export async function getLimagrainCompany(): Promise<Company> {
+export async function getActiveCompany(): Promise<Company> {
   const supabase = getSupabaseClient();
-  const { data, error } = await supabase
+  // Prefer neutral demo tenant UUID, then code, then first available company row
+  const byId = await supabase
+    .from("companies")
+    .select("*")
+    .eq("id", DEMO_COMPANY_ID)
+    .maybeSingle();
+  if (byId.data) return byId.data;
+
+  const byCode = await supabase
     .from("companies")
     .select("*")
     .eq("code", COMPANY_CODE)
     .maybeSingle();
+  if (byCode.data) return byCode.data;
 
-  if (error) {
-    throw new Error(`Failed to fetch company (${COMPANY_CODE}): ${error.message}`);
-  }
-  if (!data) {
+  const first = await supabase.from("companies").select("*").limit(1).maybeSingle();
+  if (first.data) return first.data;
+
+  if (byId.error || byCode.error || first.error) {
     throw new Error(
-      `Company with code '${COMPANY_CODE}' was not found in the companies table.`
+      `Failed to fetch company: ${
+        first.error?.message || byCode.error?.message || byId.error?.message
+      }`
     );
   }
-  return data;
+  throw new Error(
+    `No company tenant found in the companies table (expected '${DEMO_COMPANY_ID}').`
+  );
 }
 
 /**
@@ -407,7 +421,7 @@ export async function fetchMpsrEmployees(companyId?: string): Promise<{
   const supabase = getSupabaseClient();
   const company = companyId
     ? ({ id: companyId, code: COMPANY_CODE } as Company)
-    : await getLimagrainCompany();
+    : await getActiveCompany();
 
   const { data, error } = await supabase
     .from("employees")
@@ -438,10 +452,10 @@ export function sortDemoEmployees(employees: Employee[]): Employee[] {
     const desig = emp.designation.toLowerCase();
     const status = normalizeAccessStatus(emp.access_status);
 
-    if (desig.includes("zonal") || desig === "zh" || name.includes("zonal head")) {
+    if (desig.includes("business head") || desig.includes("zonal") || desig === "zh" || name.includes("demo admin")) {
       return 0;
     }
-    if (name.includes("gyarsilal")) {
+    if (name.includes("demo tbm") || desig === "tbm") {
       return 1;
     }
     if (status === "pending" && emp.employment_type.toLowerCase().includes("temp")) {
@@ -573,7 +587,7 @@ export async function verifyStoredSession(): Promise<LoginResult | { kind: "none
 
   try {
     const supabase = getSupabaseClient();
-    const company = await getLimagrainCompany();
+    const company = await getActiveCompany();
 
     const rpcExpiry = await runExpireTemporaryEmployees();
     const rpcWarning = rpcExpiry.ok ? undefined : rpcExpiry.warning;
@@ -674,7 +688,7 @@ export async function registerEmployeeWithPassword(
 
   try {
     const supabase = getSupabaseClient();
-    const company = await getLimagrainCompany();
+    const company = await getActiveCompany();
 
     const { data, error } = await supabase.rpc(
       "register_employee_with_password",

@@ -6,7 +6,10 @@ import { fetchVillageEntityCounts, getVillageTehsil } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
 import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
-import { sortVillagesAlphabetically } from "@/components/field/VillageBeatSelector";
+import {
+  formatDistrictVillageLabel,
+  sortVillagesByDistrictAndName,
+} from "@/lib/villageSort";
 import { VillageDataModal } from "@/components/field/VillageDataModal";
 import type { VillageBeat } from "@/types/database";
 
@@ -109,13 +112,12 @@ export function MyBeatTab({
   }, [companyId, empId, assignedVillages]);
 
   const sortedAndFiltered = useMemo(() => {
-    const sorted = sortVillagesAlphabetically(assignedVillages);
+    const sorted = sortVillagesByDistrictAndName(assignedVillages);
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sorted;
     return sorted.filter(
       (v) =>
-        (v.village_name ?? "").toLowerCase().includes(q) ||
-        (v.district ?? "").toLowerCase().includes(q) ||
+        formatDistrictVillageLabel(v).toLowerCase().includes(q) ||
         getVillageTehsil(v).toLowerCase().includes(q)
     );
   }, [assignedVillages, searchQuery]);
@@ -219,12 +221,13 @@ export function MyBeatTab({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">
-                      {village.village_name}
+                      {formatDistrictVillageLabel(village)}
                     </p>
-                    <p className="truncate text-[11px] text-slate-500">
-                      {village.district}
-                      {tehsil ? ` • ${tehsil}` : ""}
-                    </p>
+                    {tehsil && (
+                      <p className="truncate text-[11px] text-slate-500">
+                        {tehsil}
+                      </p>
+                    )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
                         <Users className="h-3 w-3" />

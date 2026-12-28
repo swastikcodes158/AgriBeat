@@ -43,6 +43,11 @@ import {
   getFarmerSegmentMeta,
   normalizeFarmerSegment,
 } from "@/lib/fieldConstants";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeNumber,
+  clampNonNegativeString,
+} from "@/lib/numberInput";
 import type { FormField, Json } from "@/types/database";
 
 const FIELD_TYPES = [
@@ -338,6 +343,17 @@ export function FormBuilderTab({
       farmer_segment: sec.farmer_segment,
     }));
 
+    const parsedSort = clampNonNegativeNumber(sortOrder, true);
+    if (
+      sortOrder.trim() === "" ||
+      !Number.isFinite(Number(sortOrder)) ||
+      Number(sortOrder) < 0 ||
+      !Number.isInteger(Number(sortOrder))
+    ) {
+      setError("Sort Order must be a non-negative whole number (0 or more).");
+      return;
+    }
+
     setSaving(true);
     try {
       const inserted = await createFormFieldsBatch({
@@ -349,7 +365,7 @@ export function FormBuilderTab({
         field_type: fieldType,
         options_json: optionsJson,
         is_required: isRequired,
-        sort_order: Number(sortOrder) || 10,
+        sort_order: parsedSort,
       });
 
       setLabelEn("");
@@ -633,8 +649,17 @@ export function FormBuilderTab({
               <input
                 id="fb-order"
                 type="number"
+                min={0}
+                step={1}
                 value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setSortOrder(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() => {
+                  const parsed = clampNonNegativeNumber(sortOrder, true);
+                  setSortOrder(String(parsed));
+                }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600"
               />
             </div>

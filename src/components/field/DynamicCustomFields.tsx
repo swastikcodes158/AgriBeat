@@ -2,6 +2,10 @@
 
 import { ChevronDown, ListChecks } from "lucide-react";
 import { t, type Lang } from "@/lib/i18n";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeNumber,
+} from "@/lib/numberInput";
 import type { FormField, Json } from "@/types/database";
 
 export type CustomResponseMap = Record<string, string | number | boolean | string[]>;
@@ -147,12 +151,30 @@ export function DynamicCustomFields({
                 id={fieldId}
                 type="number"
                 inputMode="decimal"
+                min={0}
                 step={rawType === "integer" ? "1" : "any"}
                 value={currentValue === undefined ? "" : String(currentValue)}
+                onKeyDown={blockNegativeKeyDown}
                 onChange={(e) =>
                   onChange(
                     field.field_key,
-                    e.target.value === "" ? "" : Number(e.target.value)
+                    e.target.value === ""
+                      ? ""
+                      : clampNonNegativeNumber(
+                          e.target.value,
+                          rawType === "integer"
+                        )
+                  )
+                }
+                onBlur={(e) =>
+                  onChange(
+                    field.field_key,
+                    e.target.value === ""
+                      ? ""
+                      : clampNonNegativeNumber(
+                          e.target.value,
+                          rawType === "integer"
+                        )
                   )
                 }
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"

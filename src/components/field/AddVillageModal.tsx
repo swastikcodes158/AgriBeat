@@ -6,6 +6,11 @@ import { MPSR_DISTRICTS } from "@/lib/adminConstants";
 import { addFieldVillage } from "@/lib/fieldApi";
 import { captureAndVerifyGps } from "@/lib/geo";
 import { t, type Lang } from "@/lib/i18n";
+import { StagedModal } from "@/components/ui/StagedModal";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeString,
+} from "@/lib/numberInput";
 import type { VillageBeat } from "@/types/database";
 
 const CUSTOM_DISTRICT_SENTINEL = "__CUSTOM__";
@@ -95,10 +100,10 @@ export function AddVillageModal({
         lang === "hi"
           ? isRetailerScope
             ? "कृपया रिटेलर क्षमता (रबी) (किलो में) सही संख्या में दर्ज करें।"
-            : "कृपया रबी मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+            : "कृपया रबी फसल क्षमता (किलो में) सही संख्या में दर्ज करें।"
           : isRetailerScope
             ? "Please enter a valid Retailer Potential (Rabi) (in KG, 0 or more)."
-            : "Please enter a valid Rabi Corn Potential (in KG, 0 or more)."
+            : "Please enter a valid Rabi Crop Potential (in KG, 0 or more)."
       );
       return;
     }
@@ -111,10 +116,10 @@ export function AddVillageModal({
         lang === "hi"
           ? isRetailerScope
             ? "कृपया रिटेलर क्षमता (खरीफ) (किलो में) सही संख्या में दर्ज करें।"
-            : "कृपया खरीफ मक्का क्षमता (किलो में) सही संख्या में दर्ज करें।"
+            : "कृपया खरीफ फसल क्षमता (किलो में) सही संख्या में दर्ज करें।"
           : isRetailerScope
             ? "Please enter a valid Retailer Potential (Kharif) (in KG, 0 or more)."
-            : "Please enter a valid Kharif Corn Potential (in KG, 0 or more)."
+            : "Please enter a valid Kharif Crop Potential (in KG, 0 or more)."
       );
       return;
     }
@@ -154,17 +159,13 @@ export function AddVillageModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel={t(lang, "addVillageTitle")}
+      variant="bottom-sheet"
+      maxWidthClass="max-w-[430px]"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t(lang, "addVillageTitle")}
-        className="w-full max-w-[430px] overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-900 to-emerald-700 px-4 py-3.5 text-white">
           <div className="flex items-center gap-2">
             <MapPinPlus className="h-5 w-5 text-emerald-200" />
@@ -300,13 +301,17 @@ export function AddVillageModal({
               id="add-village-rabi-potential"
               type="number"
               inputMode="decimal"
-              min="0"
+              min={0}
               step="any"
               value={rabiPotential}
+              onKeyDown={blockNegativeKeyDown}
               onChange={(e) => {
-                setRabiPotential(e.target.value);
+                setRabiPotential(clampNonNegativeString(e.target.value));
                 setError(null);
               }}
+              onBlur={() =>
+                setRabiPotential(clampNonNegativeString(rabiPotential))
+              }
               placeholder="e.g. 1200"
               required
               className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
@@ -328,13 +333,17 @@ export function AddVillageModal({
               id="add-village-kharif-potential"
               type="number"
               inputMode="decimal"
-              min="0"
+              min={0}
               step="any"
               value={kharifPotential}
+              onKeyDown={blockNegativeKeyDown}
               onChange={(e) => {
-                setKharifPotential(e.target.value);
+                setKharifPotential(clampNonNegativeString(e.target.value));
                 setError(null);
               }}
+              onBlur={() =>
+                setKharifPotential(clampNonNegativeString(kharifPotential))
+              }
               placeholder="e.g. 2500"
               required
               className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
@@ -382,7 +391,6 @@ export function AddVillageModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

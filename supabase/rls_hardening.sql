@@ -62,7 +62,7 @@ CREATE POLICY "companies_anon_read_code"
   ON public.companies
   FOR SELECT
   TO anon
-  USING (code = 'LIMAGRAIN');
+  USING (code = 'AGRIBEAT_DEMO');
 
 --    Field App (/field) read/write rules while field uses anon client:
 --    (Once /field is migrated to server API routes too, tighten these to service_role only.)

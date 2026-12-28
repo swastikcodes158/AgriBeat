@@ -18,6 +18,7 @@ import {
   type DrilldownCategory,
 } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { VillageBeat } from "@/types/database";
 
 interface KpiDrilldownModalProps {
@@ -191,17 +192,13 @@ export function KpiDrilldownModal({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={meta.title}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel={meta.title}
+      variant="bottom-sheet"
+      maxWidthClass="max-w-[430px]"
     >
-      <div
-        className="flex max-h-[88vh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Drag handle for mobile bottom sheet feel */}
         <div className="flex justify-center pt-2 sm:hidden">
           <div className="h-1 w-10 rounded-full bg-slate-200" />
@@ -509,7 +506,6 @@ export function KpiDrilldownModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

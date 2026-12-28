@@ -245,8 +245,8 @@ export async function exportCorporateExcelReport(
     ["Total Agri Land (Acres)", analytics.kpis.totalAcres],
     ["KH26 Pkts Sown", analytics.kpis.kh26Pkts],
     ["KH27 Planned Pkts", analytics.kpis.kh27PlannedPkts],
-    ["Total Rabi Corn Potential (KG)", totalRabiPotentialKg],
-    ["Total Kharif Corn Potential (KG)", totalKharifPotentialKg],
+    ["Total Rabi Crop Potential (KG)", totalRabiPotentialKg],
+    ["Total Kharif Crop Potential (KG)", totalKharifPotentialKg],
     ["Overall GPS Verified %", `${analytics.kpis.gpsVerifiedPct}%`],
     ["", ""],
     [
@@ -278,7 +278,7 @@ export async function exportCorporateExcelReport(
     ]),
     ["", ""],
     [
-      "VILLAGES & CORN POTENTIAL BREAKDOWN",
+      "VILLAGES & CROP POTENTIAL",
       "",
       "",
       "",
@@ -289,8 +289,8 @@ export async function exportCorporateExcelReport(
       "Village Name",
       "District",
       "Tehsil",
-      "Rabi Corn Potential (KG)",
-      "Kharif Corn Potential (KG)",
+      "Rabi Crop Potential (KG)",
+      "Kharif Crop Potential (KG)",
       "Total Potential (KG)",
     ],
     ...scopedVillagesList.map((v) => {

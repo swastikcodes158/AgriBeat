@@ -10,6 +10,7 @@ import {
 import { t, type Lang } from "@/lib/i18n";
 import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
+import { StagedModal } from "@/components/ui/StagedModal";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
 interface VillageDataModalProps {
@@ -142,17 +143,13 @@ export function VillageDataModal({
   const lgStroke = (stats.lgPct / 100) * circumference;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose}
+    <StagedModal
+      open
+      onClose={onClose}
+      ariaLabel={village.village_name}
+      variant="bottom-sheet"
+      maxWidthClass="max-w-[430px]"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={village.village_name}
-        className="flex max-h-[90vh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-emerald-900 to-emerald-700 px-4 py-4 text-white">
           <div className="min-w-0">
@@ -195,7 +192,7 @@ export function VillageDataModal({
             </div>
           ) : (
             <>
-              {/* SVG Pie / Donut Chart: LG Users vs Non-LG Prospects */}
+              {/* SVG Pie / Donut Chart: Users vs Non-Users */}
               <section className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
                 <div className="relative h-24 w-24 shrink-0">
                   <svg viewBox="0 0 100 100" className="h-24 w-24 -rotate-90">
@@ -348,7 +345,7 @@ export function VillageDataModal({
                                     : "bg-amber-100 text-amber-800"
                                 }`}
                               >
-                                {lg ? "LG User" : "Non-LG"}
+                                {lg ? "User" : "Non-User"}
                               </span>
                               <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 ring-1 ring-indigo-200/70">
                                 {count}{" "}
@@ -458,7 +455,6 @@ export function VillageDataModal({
             <span>{t(lang, "logVisitInVillageBtn")}</span>
           </button>
         </div>
-      </div>
-    </div>
+    </StagedModal>
   );
 }

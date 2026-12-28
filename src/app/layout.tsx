@@ -17,9 +17,9 @@ const devanagari = Noto_Sans_Devanagari({
 });
 
 export const metadata: Metadata = {
-  title: "AgriBeat — Limagrain India (MPSR)",
+  title: "AgriBeat — Field Activity & Sales Portal",
   description:
-    "Field Activity, Farmer, Retailer & Group Meeting Portal for Limagrain India — MPSR Region.",
+    "Mobile-first Field Activity, Sales Order, Farmer, Retailer & Executive Analytics Portal for Agri-Input Teams.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

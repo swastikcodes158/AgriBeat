@@ -1,23 +1,27 @@
 "use client";
 
-import { CloudOff, MapPin, MapPinOff } from "lucide-react";
+import { CloudOff, MapPin, MapPinOff, Plus } from "lucide-react";
 import type { ToastPayload } from "@/components/field/SurveyToast";
+import { CheckmarkDraw } from "@/components/ui/CheckmarkDraw";
 import { t, type Lang } from "@/lib/i18n";
 
 interface SurveyConfirmOverlayProps {
   payload: ToastPayload | null;
   lang: Lang;
   onDismiss: () => void;
+  onLogAnother?: () => void;
 }
 
 /**
- * Celebratory ~1.8s Checkmark Draw confirmation card on /field survey submission.
- * Uses pure SVG stroke-dasharray / stroke-dashoffset animations.
+ * Celebratory Checkmark Draw confirmation card on /field activity submission.
+ * Uses reusable <CheckmarkDraw /> SVG stroke-dashoffset animation (~350-450ms)
+ * plus quick action ("Log Another") before dismissing.
  */
 export function SurveyConfirmOverlay({
   payload,
   lang,
   onDismiss,
+  onLogAnother,
 }: SurveyConfirmOverlayProps) {
   if (!payload || payload.kind === "synced") return null;
 
@@ -30,6 +34,11 @@ export function SurveyConfirmOverlay({
     : isQueued || isDuplicate
       ? "#d97706"
       : "#047857";
+  const bgColor = isPoint
+    ? "#ecfdf5"
+    : isQueued || isDuplicate
+      ? "#fffbeb"
+      : "#ecfdf5";
 
   const headline = isPoint
     ? t(lang, "toastPointAwarded")
@@ -59,40 +68,15 @@ export function SurveyConfirmOverlay({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 px-6 backdrop-blur-[2px]"
     >
       <div
-        className="ab-pop-in flex w-full max-w-[310px] flex-col items-center rounded-3xl border border-slate-200 bg-white px-6 py-7 text-center shadow-2xl"
-        onClick={(e) => {
-          e.stopPropagation();
-          onDismiss();
-        }}
+        className="ab-pop-in flex w-full max-w-[320px] flex-col items-center rounded-3xl border border-slate-200 bg-white px-6 py-7 text-center shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Animated SVG Checkmark Draw */}
-        <div className="mb-3 flex h-[76px] w-[76px] items-center justify-center">
-          <svg
-            viewBox="0 0 60 60"
-            className="h-[76px] w-[76px]"
-            aria-hidden="true"
-          >
-            <circle
-              cx="30"
-              cy="30"
-              r="26"
-              fill={isPoint ? "#ecfdf5" : isQueued || isDuplicate ? "#fffbeb" : "#ecfdf5"}
-              stroke={strokeColor}
-              strokeWidth="4"
-              strokeLinecap="round"
-              className="ab-circle-anim"
-            />
-            <path
-              d="M18 31 L26 39 L43 22"
-              fill="none"
-              stroke={strokeColor}
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="ab-check-anim"
-            />
-          </svg>
-        </div>
+        <CheckmarkDraw
+          size={76}
+          strokeColor={strokeColor}
+          bgColor={bgColor}
+          className="mb-3"
+        />
 
         <h3 className="text-lg font-extrabold leading-tight text-slate-900">
           {headline}
@@ -102,7 +86,7 @@ export function SurveyConfirmOverlay({
           <span>{subline}</span>
         </p>
 
-        <div className="mt-3.5">
+        <div className="mt-3">
           {payload.gpsVerified ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
               <MapPin className="h-3.5 w-3.5" />
@@ -115,6 +99,26 @@ export function SurveyConfirmOverlay({
               {t(lang, "gpsUnverifiedLabel")}
             </span>
           )}
+        </div>
+
+        <div className="mt-5 flex w-full gap-2">
+          {onLogAnother && (
+            <button
+              type="button"
+              onClick={onLogAnother}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{lang === "hi" ? "एक और दर्ज करें" : "Log Another"}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+          >
+            {lang === "hi" ? "ठीक है" : "Done"}
+          </button>
         </div>
       </div>
     </div>

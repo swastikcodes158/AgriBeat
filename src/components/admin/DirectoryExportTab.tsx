@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { getVillageTehsil } from "@/lib/fieldApi";
 import { formatDate, formatMobile } from "@/lib/routing";
+import {
+  formatDistrictVillageLabel,
+  sortVillagesByDistrictAndName,
+} from "@/lib/villageSort";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
 type DirectoryMode = "farmers" | "retailers" | "villages";
@@ -116,22 +120,12 @@ export function DirectoryExportTab({
     const list = villages.filter((v) => {
       if (!q) return true;
       return (
-        (v.village_name ?? "").toLowerCase().includes(q) ||
-        (v.district ?? "").toLowerCase().includes(q) ||
+        formatDistrictVillageLabel(v).toLowerCase().includes(q) ||
         getVillageTehsil(v).toLowerCase().includes(q)
       );
     });
-    return [...list].sort((a, b) => {
-      const ta =
-        Number(a.rabi_corn_potential_kg ?? 0) +
-        Number(a.kharif_corn_potential_kg ?? 0);
-      const tb =
-        Number(b.rabi_corn_potential_kg ?? 0) +
-        Number(b.kharif_corn_potential_kg ?? 0);
-      if (ta !== tb) return sortDir === "desc" ? tb - ta : ta - tb;
-      return (a.village_name ?? "").localeCompare(b.village_name ?? "");
-    });
-  }, [searchQuery, sortDir, villages]);
+    return sortVillagesByDistrictAndName(list);
+  }, [searchQuery, villages]);
 
   function toggleSort() {
     setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
@@ -208,9 +202,9 @@ export function DirectoryExportTab({
           "Village Name",
           "District",
           "Tehsil",
-          "Rabi Corn Potential (KG)",
-          "Kharif Corn Potential (KG)",
-          "Total Corn Potential (KG)",
+          "Rabi Crop Potential (KG)",
+          "Kharif Crop Potential (KG)",
+          "Total Crop Potential (KG)",
         ],
         filteredVillages.map((v) => {
           const rabi = Number(v.rabi_corn_potential_kg ?? 0);
@@ -305,7 +299,7 @@ export function DirectoryExportTab({
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-800"
               >
                 <FileSpreadsheet className="h-4 w-4" />
-                <span>Export Corporate Excel (.xlsx)</span>
+                <span>Export Excel</span>
               </button>
             )}
             <button
@@ -374,11 +368,14 @@ export function DirectoryExportTab({
                           </p>
                         </td>
                         <td className="px-3 py-3 text-slate-700">
-                          <p className="font-medium">{v?.village_name ?? "—"}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {v?.district ?? "—"}
-                            {getVillageTehsil(v) ? ` • ${getVillageTehsil(v)}` : ""}
+                          <p className="font-medium">
+                            {v ? formatDistrictVillageLabel(v) : "—"}
                           </p>
+                          {getVillageTehsil(v) && (
+                            <p className="text-[11px] text-slate-500">
+                              {getVillageTehsil(v)}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <span
@@ -466,11 +463,14 @@ export function DirectoryExportTab({
                           {r.place || "—"}
                         </td>
                         <td className="px-3 py-3 text-slate-700">
-                          <p className="font-medium">{v?.village_name ?? "—"}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {v?.district ?? "—"}
-                            {getVillageTehsil(v) ? ` • ${getVillageTehsil(v)}` : ""}
+                          <p className="font-medium">
+                            {v ? formatDistrictVillageLabel(v) : "—"}
                           </p>
+                          {getVillageTehsil(v) && (
+                            <p className="text-[11px] text-slate-500">
+                              {getVillageTehsil(v)}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           {r.kh27_sales_plan ? (
@@ -501,21 +501,12 @@ export function DirectoryExportTab({
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Village Name</th>
+                  <th className="px-4 py-3">District - Village</th>
                   <th className="px-3 py-3">District</th>
                   <th className="px-3 py-3">Tehsil</th>
                   <th className="px-3 py-3 text-right">Rabi Potential (KG)</th>
                   <th className="px-3 py-3 text-right">Kharif Potential (KG)</th>
-                  <th className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={toggleSort}
-                      className="inline-flex items-center gap-1 uppercase hover:text-emerald-800"
-                    >
-                      <span>Total Potential (KG)</span>
-                      <SortIcon className="h-3.5 w-3.5 text-emerald-700" />
-                    </button>
-                  </th>
+                  <th className="px-4 py-3 text-right">Total Potential (KG)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -536,7 +527,7 @@ export function DirectoryExportTab({
                     return (
                       <tr key={v.id} className="hover:bg-emerald-50/35">
                         <td className="px-4 py-3 font-bold text-slate-900">
-                          {v.village_name}
+                          {formatDistrictVillageLabel(v)}
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           {v.district || "—"}

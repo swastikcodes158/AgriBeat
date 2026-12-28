@@ -13,10 +13,10 @@ export const MPSR_DISTRICTS = [
 ] as const;
 
 export const TRACKED_LG_HYBRIDS = [
-  "LG 36815",
-  "LG 36814",
-  "LG 38619",
-  "LG 90462",
+  "AB-101",
+  "AB-204",
+  "AB-309",
+  "AB-412",
 ] as const;
 
 export const RETAILER_PLAN_TIERS = [
