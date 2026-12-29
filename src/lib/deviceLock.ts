@@ -1,6 +1,30 @@
 export const DEVICE_UUID_STORAGE_KEY = "agribeat_device_uuid";
 export const DEVICE_RESET_NOTICE_KEY = "agribeat_device_reset_notice";
 
+/**
+ * Feature flag controlling single-device / one-time device binding.
+ * Defaults to `false` in dev/staging until explicitly set to `"true"`.
+ * Underlying DB schema, RPCs, and lock logic stay intact for production rollout.
+ */
+export function isSingleDeviceLockEnabled(): boolean {
+  const serverFlag =
+    typeof process !== "undefined"
+      ? process.env.ENABLE_SINGLE_DEVICE_LOCK
+      : undefined;
+  const publicFlag =
+    typeof process !== "undefined"
+      ? process.env.NEXT_PUBLIC_ENABLE_SINGLE_DEVICE_LOCK
+      : undefined;
+
+  if (serverFlag !== undefined && serverFlag !== "") {
+    return serverFlag.trim().toLowerCase() === "true";
+  }
+  if (publicFlag !== undefined && publicFlag !== "") {
+    return publicFlag.trim().toLowerCase() === "true";
+  }
+  return false;
+}
+
 function generateFallbackUuid(): string {
   const bytes = new Uint8Array(16);
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {

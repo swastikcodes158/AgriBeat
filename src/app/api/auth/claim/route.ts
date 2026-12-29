@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COMPANY_CODE, DEMO_COMPANY_ID, EMPLOYEE_COLUMNS } from "@/lib/constants";
+import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import {
   clearSessionCookieOnResponse,
   extractEmployeeFromRpc,
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (deviceId) {
+    if (isSingleDeviceLockEnabled() && deviceId) {
       await supabase.rpc("claim_employee_device_lock", {
         p_emp_id: fullEmployee.id,
         p_device_id: deviceId,

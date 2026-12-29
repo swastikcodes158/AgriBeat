@@ -35,21 +35,28 @@ export function SyncProgressBar({
 }
 
 /**
- * Lightweight shimmer skeleton rows matching table/list heights.
+ * Lightweight shimmer skeleton rows matching table/list heights (CLS-safe).
  */
 export function TableSkeleton({
   rows = 5,
   cols = 5,
+  delayMs = 0,
 }: {
   rows?: number;
   cols?: number;
+  delayMs?: number;
 }) {
+  const ready = useDelayedLoading(true, delayMs);
+  if (delayMs > 0 && !ready) {
+    return <div className="min-h-[240px]" aria-hidden="true" />;
+  }
+
   return (
-    <div className="space-y-2.5 p-4" aria-hidden="true">
+    <div className="space-y-3 p-4" aria-hidden="true">
       {Array.from({ length: rows }).map((_, rIdx) => (
         <div
           key={rIdx}
-          className="grid gap-3"
+          className="grid min-h-[44px] items-center gap-3"
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
         >
           {Array.from({ length: cols }).map((__, cIdx) => (
@@ -64,17 +71,70 @@ export function TableSkeleton({
 /**
  * Lightweight shimmer skeleton cards matching field/admin summary cards.
  */
-export function CardSkeleton({ count = 3 }: { count?: number }) {
+export function CardSkeleton({
+  count = 3,
+  minHeightClass = "min-h-[96px]",
+}: {
+  count?: number;
+  minHeightClass?: string;
+}) {
   return (
     <div className="space-y-2.5" aria-hidden="true">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="rounded-2xl border border-slate-200/80 bg-white p-3.5"
+          className={`${minHeightClass} rounded-2xl border border-slate-200/80 bg-white p-3.5`}
         >
           <div className="ab-shimmer h-4 w-2/3 rounded-md" />
           <div className="ab-shimmer mt-2 h-3 w-1/2 rounded-md" />
           <div className="ab-shimmer mt-3 h-8 w-full rounded-xl" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Skeleton matching KPI strip card dimensions to prevent CLS.
+ */
+export function KpiStripSkeleton({ count = 5 }: { count?: number }) {
+  return (
+    <div
+      className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
+      aria-hidden="true"
+    >
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="min-h-[82px] rounded-2xl border border-slate-200/85 bg-white p-3.5"
+        >
+          <div className="ab-shimmer h-3 w-2/3 rounded" />
+          <div className="ab-shimmer mt-2.5 h-7 w-1/2 rounded-md" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Skeleton matching Beat Village rows (`min-h-[76px]`).
+ */
+export function VillageListSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div
+      className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white"
+      aria-hidden="true"
+    >
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="flex min-h-[76px] items-center justify-between gap-3 px-3.5 py-3"
+        >
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="ab-shimmer h-4 w-3/5 rounded" />
+            <div className="ab-shimmer h-3 w-2/5 rounded" />
+          </div>
+          <div className="ab-shimmer h-10 w-20 shrink-0 rounded-xl" />
         </div>
       ))}
     </div>

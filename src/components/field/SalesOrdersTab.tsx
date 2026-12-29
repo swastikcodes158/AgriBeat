@@ -27,6 +27,7 @@ import {
   getSalesOrderStatusMeta,
 } from "@/lib/salesOrdersApi";
 import { CheckmarkDraw } from "@/components/ui/CheckmarkDraw";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { CardSkeleton, SyncProgressBar } from "@/components/ui/Skeleton";
 import {
   blockNegativeKeyDown,
@@ -511,18 +512,33 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
 
         {/* Restricted Distributor Dropdown */}
         {!distributorsLoading && !hasAssignedDistributors && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-950">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-            <span>
-              {isHi
-                ? "आपके खाते में अभी कोई डिस्ट्रीब्यूटर आवंटित नहीं है। कृपया ऑर्डर बनाने के लिए एडमिन से डिस्ट्रीब्यूटर मैपिंग करवाएं।"
-                : "No distributors are assigned to your account yet. Please ask your Admin to map your distributor(s) before placing an order."}
-            </span>
-          </div>
+          <EmptyState
+            compact
+            icon={<ShoppingCart className="h-5 w-5 text-amber-700" />}
+            title={
+              isHi
+                ? "कोई डिस्ट्रीब्यूटर आवंटित नहीं है"
+                : "No distributors assigned yet"
+            }
+            description={
+              isHi
+                ? "ऑर्डर बनाने के लिए कृपया अपने एडमिन से डिस्ट्रीब्यूटर मैपिंग करवाएं।"
+                : "Ask your Admin to assign your distributor(s) in Admin → Distributors or Employee Access before placing an order."
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="min-h-[44px] rounded-xl border border-amber-300 bg-white px-4 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                {isHi ? "पुनः जाँचें" : "Check Again"}
+              </button>
+            }
+          />
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="col-span-2">
+        <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
+          <div className="min-[380px]:col-span-2">
             <label className="mb-1 block text-[11px] font-bold text-slate-700">
               {isHi ? "डिस्ट्रीब्यूटर चुनें *" : "Assigned Distributor *"}
             </label>
@@ -531,7 +547,7 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
               disabled={distributorsLoading || !hasAssignedDistributors}
               value={selectedDistributorId}
               onChange={(e) => handleSelectDistributor(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-500"
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-500"
             >
               <option value="">
                 {distributorsLoading

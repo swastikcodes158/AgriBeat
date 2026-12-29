@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cacheDel, cacheKeyDistMap } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Distributor, DistributorEmployeeAssignment } from "@/types/database";
 
@@ -78,6 +80,14 @@ export async function POST(request: NextRequest) {
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/admin/distributors",
+      operation: "distributor.create",
+      db_table: "distributors",
+    },
+    async (span) => {
   try {
     const body = (await request.json().catch(() => null)) as {
       name?: unknown;
@@ -200,11 +210,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (empIds.length > 0) {
+      await cacheDel(empIds.map((id) => cacheKeyDistMap(companyId, id)));
+    }
+
+    span.setStatusCode(201);
     return NextResponse.json(
       { distributor: { ...dist, assigned_employee_ids: empIds } },
       { status: 201 }
     );
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -215,4 +231,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+    }
+  );
 }

@@ -1,10 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import { requireVerifiedSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
 export async function POST(request: NextRequest) {
   const auth = await requireVerifiedSession(request);
   if (!auth.ok) return auth.response;
+
+  if (!isSingleDeviceLockEnabled()) {
+    return NextResponse.json({
+      ok: true,
+      skipped: true,
+      deviceLockDisabled: true,
+    });
+  }
 
   try {
     const body = (await request.json().catch(() => null)) as {

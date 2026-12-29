@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cacheDel, cacheKeyDistMap } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Distributor } from "@/types/database";
 
@@ -12,6 +14,14 @@ export async function PATCH(
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/admin/distributors/[id]",
+      operation: "distributor.update",
+      db_table: "distributors",
+    },
+    async (span) => {
   try {
     const { id: distributorId } = await context.params;
     const body = (await request.json().catch(() => null)) as {
@@ -172,6 +182,24 @@ export async function PATCH(
       }
     }
 
+    const { data: prevMaps } = await supabase
+      .from("distributor_employee_assignments")
+      .select("employee_id")
+      .eq("company_id", companyId)
+      .eq("distributor_id", distributorId);
+    const affectedEmpIds = new Set<string>(
+      (prevMaps ?? []).map((r) => String(r.employee_id ?? "")).filter(Boolean)
+    );
+    if (Array.isArray(nextAssigned)) {
+      for (const id of nextAssigned) affectedEmpIds.add(id);
+    }
+    if (affectedEmpIds.size > 0) {
+      await cacheDel(
+        Array.from(affectedEmpIds).map((id) => cacheKeyDistMap(companyId, id))
+      );
+    }
+
+    span.setStatusCode(200);
     return NextResponse.json({
       distributor: {
         ...distRow,
@@ -181,6 +209,7 @@ export async function PATCH(
       },
     });
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -191,4 +220,6 @@ export async function PATCH(
       { status: 500 }
     );
   }
+    }
+  );
 }

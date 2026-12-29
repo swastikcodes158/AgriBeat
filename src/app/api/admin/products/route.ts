@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cacheDel, cacheKeyProducts } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Product } from "@/types/database";
 
@@ -74,6 +76,14 @@ export async function POST(request: NextRequest) {
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/admin/products",
+      operation: "product.create",
+      db_table: "products",
+    },
+    async (span) => {
   try {
     const body = (await request.json().catch(() => null)) as {
       name?: unknown;
@@ -135,6 +145,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await cacheDel(cacheKeyProducts(auth.session.company_id));
+    span.setStatusCode(201);
+
     return NextResponse.json(
       {
         product: {
@@ -145,6 +158,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -155,4 +169,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+    }
+  );
 }

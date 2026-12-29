@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { StagedModal } from "@/components/ui/StagedModal";
+import { TIMEOUT_EXPORT_MS, withTimeout } from "@/lib/fetchWithTimeout";
 import type { DateFilter } from "@/lib/adminConstants";
 import {
   exportCorporateExcelReport,
@@ -58,15 +59,19 @@ export function ExcelExportModal({
     setDone(null);
     setExporting(true);
     try {
-      const result = await exportCorporateExcelReport({
-        companyId,
-        companyCode,
-        regionName,
-        scope,
-        selectedDistrict,
-        dateFilter,
-        scopedEmployeeIds,
-      });
+      const result = await withTimeout(
+        exportCorporateExcelReport({
+          companyId,
+          companyCode,
+          regionName,
+          scope,
+          selectedDistrict,
+          dateFilter,
+          scopedEmployeeIds,
+        }),
+        TIMEOUT_EXPORT_MS,
+        "Excel export"
+      );
       setDone(result);
     } catch (err) {
       setError(

@@ -21,6 +21,7 @@ import { MyBeatTab } from "@/components/field/MyBeatTab";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
 import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
 import { SalesOrdersTab } from "@/components/field/SalesOrdersTab";
+import { PageTransition } from "@/components/ui/PageTransition";
 import { SurveyConfirmOverlay } from "@/components/field/SurveyConfirmOverlay";
 import {
   SurveyToast,
@@ -507,6 +508,7 @@ function FieldAppContent({
 
         {/* Default landing tab: Personal Employee Dashboard */}
         {activeTab === "dashboard" && (
+          <PageTransition transitionKey="dashboard">
           <DashboardTab
             employee={employee}
             company={company}
@@ -524,10 +526,15 @@ function FieldAppContent({
             onStartSurveyInVillage={handleStartSurveyInVillage}
             onOpenDrilldown={(category) => setDrilldownCategory(category)}
           />
+          </PageTransition>
         )}
 
         {/* Keep New Activity mounted to preserve in-progress entries across tabs */}
-        <div className={activeTab === "survey" ? "block" : "hidden"}>
+        <div
+          className={
+            activeTab === "survey" ? "ab-page-enter block" : "hidden"
+          }
+        >
           <NewSurveyTab
             employee={employee}
             company={company}
@@ -564,14 +571,17 @@ function FieldAppContent({
         </div>
 
         {activeTab === "orders" && (
+          <PageTransition transitionKey="orders">
           <SalesOrdersTab
             employee={localEmployee}
             company={company}
             lang={lang}
           />
+          </PageTransition>
         )}
 
         {activeTab === "beat" && (
+          <PageTransition transitionKey="beat">
           <MyBeatTab
             companyId={company.id}
             empId={employee.id}
@@ -584,15 +594,18 @@ function FieldAppContent({
               setShowAddVillageModal(true);
             }}
           />
+          </PageTransition>
         )}
 
         {activeTab === "leaderboard" && (
+          <PageTransition transitionKey="leaderboard">
           <LeaderboardTab
             companyId={company.id}
             currentEmpId={employee.id}
             currentPoints={totalPoints}
             lang={lang}
           />
+          </PageTransition>
         )}
       </main>
 

@@ -7,7 +7,11 @@ import {
   SESSION_STORAGE_KEY,
   type BlockedAccessStatus,
 } from "@/lib/constants";
-import { getDeviceInfo, getOrCreateDeviceId } from "@/lib/deviceLock";
+import {
+  getDeviceInfo,
+  getOrCreateDeviceId,
+  isSingleDeviceLockEnabled,
+} from "@/lib/deviceLock";
 import {
   getHomeRouteForEmployee,
   isActiveAccessStatus,
@@ -174,6 +178,7 @@ export async function verifyActiveDeviceLock(): Promise<
   | { valid: false; reason: string; activeDeviceInfo?: string | null }
 > {
   if (typeof window === "undefined") return { valid: true };
+  if (!isSingleDeviceLockEnabled()) return { valid: true };
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { valid: true };
   }
@@ -218,6 +223,7 @@ export async function verifyActiveDeviceLock(): Promise<
  */
 export async function releaseCurrentDeviceLock(): Promise<void> {
   if (typeof window === "undefined") return;
+  if (!isSingleDeviceLockEnabled()) return;
   const deviceId = getOrCreateDeviceId();
   try {
     await fetch("/api/auth/device/release", {

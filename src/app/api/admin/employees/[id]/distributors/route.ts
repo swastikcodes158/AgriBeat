@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cacheDel, cacheKeyDistMap } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Distributor } from "@/types/database";
 
@@ -27,6 +29,14 @@ export async function GET(
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/admin/employees/[id]/distributors",
+      operation: "distributor.list_employee",
+      db_table: "distributor_employee_assignments",
+    },
+    async () => {
   try {
     const { id: empId } = await context.params;
     if (!empId) {
@@ -108,6 +118,8 @@ export async function GET(
       { status: 500 }
     );
   }
+    }
+  );
 }
 
 /**
@@ -124,6 +136,14 @@ export async function PUT(
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/admin/employees/[id]/distributors",
+      operation: "distributor.assign_employee",
+      db_table: "distributor_employee_assignments",
+    },
+    async (span) => {
   try {
     const { id: empId } = await context.params;
     const body = (await request.json().catch(() => null)) as {
@@ -160,6 +180,7 @@ export async function PUT(
     });
 
     if (!rpcRes.error) {
+      await cacheDel(cacheKeyDistMap(companyId, empId));
       return NextResponse.json({
         assignedDistributorIds: distributorIds,
         method: "rpc",
@@ -247,11 +268,15 @@ export async function PUT(
       }
     }
 
+    await cacheDel(cacheKeyDistMap(companyId, empId));
+    span.setStatusCode(200);
+
     return NextResponse.json({
       assignedDistributorIds: distributorIds,
       method: "fallback",
     });
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -262,6 +287,8 @@ export async function PUT(
       { status: 500 }
     );
   }
+    }
+  );
 }
 
 export async function POST(

@@ -22,6 +22,7 @@ import {
   updateEmployeeAccessStatus,
 } from "@/lib/adminApi";
 import { getTempDaysLeft } from "@/lib/adminConstants";
+import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import {
   getEmployeePositionLabel,
   getPositionBadgeClasses,
@@ -82,6 +83,7 @@ export function EmployeeAccessTab({
   onRequestTerminate,
   onRequestResetPassword,
 }: EmployeeAccessTabProps) {
+  const deviceLockEnabled = isSingleDeviceLockEnabled();
   const positionMap = useMemo(
     () => new Map(positions.map((p) => [p.id, p])),
     [positions]
@@ -358,7 +360,12 @@ export function EmployeeAccessTab({
                         )}
                       </td>
                       <td className="px-3 py-3">
-                        {emp.active_device_id ? (
+                        {!deviceLockEnabled ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            <Unlock className="h-2.5 w-2.5 shrink-0" />
+                            <span>Device Lock Off (Pre-Rollout)</span>
+                          </span>
+                        ) : emp.active_device_id ? (
                           <span
                             title={
                               emp.device_locked_at
@@ -439,12 +446,19 @@ export function EmployeeAccessTab({
                             {emp.active_device_id && (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={busy || !deviceLockEnabled}
+                                title={
+                                  deviceLockEnabled
+                                    ? "Reset device lock for this employee"
+                                    : "Device Lock Off (Pre-Rollout)"
+                                }
                                 onClick={() => void handleResetDevice(emp)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 <Smartphone className="h-3 w-3" />
-                                Reset Device
+                                {deviceLockEnabled
+                                  ? "Reset Device"
+                                  : "Device Lock Off (Pre-Rollout)"}
                               </button>
                             )}
                             {status !== "terminated" && (

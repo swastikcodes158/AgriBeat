@@ -37,6 +37,7 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
 
   // Inline Create New Distributor card state
@@ -241,8 +242,10 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
     if (current.includes(empId)) return;
     const next = [...current, empId];
     const prevList = distributors;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     setError(null);
     setNotice(null);
+    setRetryAction(null);
     setQuickBusyId(d.id);
     // Optimistic UI update
     setDistributors((prev) =>
@@ -256,9 +259,11 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
       setNotice(`Assigned ${empName} to ${d.name}.`);
     } catch (err) {
       setDistributors(prevList);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(
         err instanceof Error ? err.message : "Failed to assign employee."
       );
+      setRetryAction(() => () => void handleQuickAddEmployee(d, empId));
     } finally {
       setQuickBusyId(null);
     }
@@ -268,8 +273,10 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
     const current = d.assigned_employee_ids ?? [];
     const next = current.filter((id) => id !== empId);
     const prevList = distributors;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     setError(null);
     setNotice(null);
+    setRetryAction(null);
     setQuickBusyId(d.id);
     // Optimistic UI update
     setDistributors((prev) =>
@@ -283,9 +290,11 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
       setNotice(`Removed ${empName} from ${d.name}.`);
     } catch (err) {
       setDistributors(prevList);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(
         err instanceof Error ? err.message : "Failed to remove employee mapping."
       );
+      setRetryAction(() => () => void handleQuickRemoveEmployee(d, empId));
     } finally {
       setQuickBusyId(null);
     }
@@ -324,8 +333,18 @@ export function DistributorsAdminTab({ employees }: DistributorsAdminTabProps) {
       )}
 
       {error && !editing && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-          {error}
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+          <span className="min-w-0 break-words">{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (retryAction) retryAction();
+              else void loadDistributors();
+            }}
+            className="min-h-[36px] shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
+          >
+            Retry
+          </button>
         </div>
       )}
       {notice && (

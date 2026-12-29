@@ -11,7 +11,10 @@ import {
   verifyActiveDeviceLock,
   verifyStoredSession,
 } from "@/lib/auth";
-import { setDeviceResetNotice } from "@/lib/deviceLock";
+import {
+  isSingleDeviceLockEnabled,
+  setDeviceResetNotice,
+} from "@/lib/deviceLock";
 import {
   clearAuthSnapshot,
   isLikelyNetworkError,
@@ -128,16 +131,18 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
         return;
       }
 
-      // Single-Device Lock Verification: ensure this device still owns active_device_id
-      const deviceCheck = await verifyActiveDeviceLock();
-      if (!deviceCheck.valid) {
-        setDeviceResetNotice("Session ended because device lock was reset.");
-        clearSession();
-        clearAuthSnapshot();
-        await clearServerSessionCookie();
-        setState({ status: "unauthenticated" });
-        router.replace("/");
-        return;
+      // Single-Device Lock Verification (skipped when feature flag is off)
+      if (isSingleDeviceLockEnabled()) {
+        const deviceCheck = await verifyActiveDeviceLock();
+        if (!deviceCheck.valid) {
+          setDeviceResetNotice("Session ended because device lock was reset.");
+          clearSession();
+          clearAuthSnapshot();
+          await clearServerSessionCookie();
+          setState({ status: "unauthenticated" });
+          router.replace("/");
+          return;
+        }
       }
 
       saveAuthSnapshot(result.employee, result.company);

@@ -364,6 +364,24 @@ export type Database = {
         Update: Partial<StockPointNotification>;
         Relationships: [];
       };
+      background_jobs: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_type: string;
+          status: string;
+          payload_json: Json;
+          result_json: Json | null;
+          error_message: string | null;
+          created_by: string | null;
+          created_at: string;
+          started_at: string | null;
+          completed_at: string | null;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
       distributors: {
         Row: Distributor;
         Insert: Partial<Distributor>;

@@ -1,5 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  CACHE_TTL_DIST_MAP_SEC,
+  cacheKeyDistMap,
+  cacheReadThrough,
+} from "@/lib/serverCache";
 import { requireVerifiedSession } from "@/lib/serverAuth";
+import { startRequestLogger } from "@/lib/serverLogger";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Distributor } from "@/types/database";
 
@@ -17,72 +23,80 @@ export async function GET(request: NextRequest) {
   const auth = await requireVerifiedSession(request);
   if (!auth.ok) return auth.response;
 
+  const companyId = auth.session.company_id;
+  const empId = auth.session.id;
+  const logger = startRequestLogger("/api/field/distributors", companyId);
+
   try {
-    const supabase = getSupabaseAdminClient();
-    const companyId = auth.session.company_id;
-    const empId = auth.session.id;
+    const { data: result, hit } = await cacheReadThrough<{
+      distributors: Distributor[];
+      tablesAvailable: boolean;
+      message?: string;
+    }>(cacheKeyDistMap(companyId, empId), CACHE_TTL_DIST_MAP_SEC, async () => {
+      const supabase = getSupabaseAdminClient();
+      const { data: assignRows, error: assignErr } = await supabase
+        .from("distributor_employee_assignments")
+        .select("distributor_id")
+        .eq("company_id", companyId)
+        .eq("employee_id", empId);
 
-    const { data: assignRows, error: assignErr } = await supabase
-      .from("distributor_employee_assignments")
-      .select("distributor_id")
-      .eq("company_id", companyId)
-      .eq("employee_id", empId);
-
-    if (assignErr) {
-      if (isMissingTableError(assignErr.message)) {
-        return NextResponse.json({
-          distributors: [],
-          tablesAvailable: false,
-          message:
-            "Run supabase/distributors_and_assignments.sql in Supabase SQL Editor to enable distributor mapping.",
-        });
+      if (assignErr) {
+        if (isMissingTableError(assignErr.message)) {
+          return {
+            distributors: [],
+            tablesAvailable: false,
+            message:
+              "Run supabase/distributors_and_assignments.sql in Supabase SQL Editor to enable distributor mapping.",
+          };
+        }
+        throw new Error(
+          `Failed to load assigned distributors: ${assignErr.message}`
+        );
       }
-      return NextResponse.json(
-        { error: `Failed to load assigned distributors: ${assignErr.message}` },
-        { status: 500 }
+
+      const distIds = Array.from(
+        new Set(
+          (assignRows ?? [])
+            .map((r) => String(r.distributor_id ?? "").trim())
+            .filter(Boolean)
+        )
       );
-    }
 
-    const distIds = Array.from(
-      new Set(
-        (assignRows ?? [])
-          .map((r) => String(r.distributor_id ?? "").trim())
-          .filter(Boolean)
-      )
-    );
+      if (distIds.length === 0) {
+        return { distributors: [], tablesAvailable: true };
+      }
 
-    if (distIds.length === 0) {
-      return NextResponse.json({ distributors: [], tablesAvailable: true });
-    }
+      const { data: distRows, error: distErr } = await supabase
+        .from("distributors")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("is_active", true)
+        .in("id", distIds)
+        .order("name", { ascending: true });
 
-    const { data: distRows, error: distErr } = await supabase
-      .from("distributors")
-      .select("*")
-      .eq("company_id", companyId)
-      .eq("is_active", true)
-      .in("id", distIds)
-      .order("name", { ascending: true });
+      if (distErr) {
+        throw new Error(`Failed to load distributor details: ${distErr.message}`);
+      }
 
-    if (distErr) {
-      return NextResponse.json(
-        { error: `Failed to load distributor details: ${distErr.message}` },
-        { status: 500 }
-      );
-    }
+      return {
+        distributors: (distRows ?? []) as Distributor[],
+        tablesAvailable: true,
+      };
+    });
 
-    return NextResponse.json({
-      distributors: (distRows ?? []) as Distributor[],
-      tablesAvailable: true,
+    logger.info("Served assigned distributors", {
+      cache_hit: hit,
+      count: result.distributors.length,
+    });
+    return NextResponse.json(result, {
+      headers: { "X-Cache": hit ? "HIT" : "MISS" },
     });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Unexpected error loading assigned distributors.",
-      },
-      { status: 500 }
-    );
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "Unexpected error loading assigned distributors.";
+    logger.error(msg, "DIST_MAP_READ_ERROR");
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

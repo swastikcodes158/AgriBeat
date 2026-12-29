@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import type {
   Distributor,
   Product,
@@ -149,7 +150,7 @@ export interface SalesOrdersPayload {
 }
 
 export async function fetchSalesOrders(): Promise<SalesOrdersPayload> {
-  const res = await fetch("/api/sales-orders", {
+  const res = await fetchWithTimeout("/api/sales-orders", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -179,7 +180,7 @@ export async function createSalesOrder(input: {
   items: SalesOrderLineItem[];
   remarks?: string;
 }): Promise<SalesOrder> {
-  const res = await fetch("/api/sales-orders", {
+  const res = await fetchWithTimeout("/api/sales-orders", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
@@ -200,7 +201,7 @@ export async function approveSalesOrder(orderId: string): Promise<{
   notification: StockPointNotification;
   shareText: string;
 }> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `/api/sales-orders/${encodeURIComponent(orderId)}/approve`,
     {
       method: "POST",
@@ -227,7 +228,7 @@ export async function rejectSalesOrder(
   orderId: string,
   rejectionReason: string
 ): Promise<SalesOrder> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `/api/sales-orders/${encodeURIComponent(orderId)}/reject`,
     {
       method: "POST",
@@ -256,8 +257,10 @@ export async function updateSalesOrderQuantities(
     edit_notes?: string;
   }
 ): Promise<SalesOrder> {
-  const res = await fetch(`/api/sales-orders/${encodeURIComponent(orderId)}`, {
-    method: "PATCH",
+  const res = await fetchWithTimeout(
+    `/api/sales-orders/${encodeURIComponent(orderId)}`,
+    {
+      method: "PATCH",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -278,7 +281,7 @@ export async function updateNotificationStatus(
   notificationId: string,
   status: "ACKNOWLEDGED" | "DISPATCHED"
 ): Promise<StockPointNotification> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `/api/sales-orders/notifications/${encodeURIComponent(notificationId)}`,
     {
       method: "PATCH",
@@ -304,7 +307,7 @@ export async function fetchAssignedFieldDistributors(): Promise<{
   tablesAvailable: boolean;
   message?: string;
 }> {
-  const res = await fetch("/api/field/distributors", {
+  const res = await fetchWithTimeout("/api/field/distributors", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -330,7 +333,7 @@ export async function fetchAdminDistributors(): Promise<{
   tablesAvailable: boolean;
   message?: string;
 }> {
-  const res = await fetch("/api/admin/distributors", {
+  const res = await fetchWithTimeout("/api/admin/distributors", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -365,7 +368,7 @@ export interface SaveDistributorInput {
 export async function createAdminDistributor(
   input: SaveDistributorInput
 ): Promise<Distributor> {
-  const res = await fetch("/api/admin/distributors", {
+  const res = await fetchWithTimeout("/api/admin/distributors", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
@@ -385,7 +388,7 @@ export async function updateAdminDistributor(
   distributorId: string,
   input: Partial<SaveDistributorInput>
 ): Promise<Distributor> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `/api/admin/distributors/${encodeURIComponent(distributorId)}`,
     {
       method: "PATCH",
@@ -411,7 +414,7 @@ export async function fetchFieldProducts(): Promise<{
   tablesAvailable: boolean;
   message?: string;
 }> {
-  const res = await fetch("/api/field/products", {
+  const res = await fetchWithTimeout("/api/field/products", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -437,7 +440,7 @@ export async function fetchAdminProducts(): Promise<{
   tablesAvailable: boolean;
   message?: string;
 }> {
-  const res = await fetch("/api/admin/products", {
+  const res = await fetchWithTimeout("/api/admin/products", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -469,7 +472,7 @@ export interface SaveProductInput {
 export async function createAdminProduct(
   input: SaveProductInput
 ): Promise<Product> {
-  const res = await fetch("/api/admin/products", {
+  const res = await fetchWithTimeout("/api/admin/products", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
@@ -489,7 +492,7 @@ export async function updateAdminProduct(
   productId: string,
   input: Partial<SaveProductInput>
 ): Promise<Product> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `/api/admin/products/${encodeURIComponent(productId)}`,
     {
       method: "PATCH",

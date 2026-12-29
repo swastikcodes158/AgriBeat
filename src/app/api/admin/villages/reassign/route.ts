@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cacheDel, cacheKeyVillages } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
@@ -42,6 +43,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await cacheDel(cacheKeyVillages(auth.session.company_id));
     return NextResponse.json({ movedCount: (data ?? []).length });
   } catch (err) {
     return NextResponse.json(

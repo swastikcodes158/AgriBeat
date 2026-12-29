@@ -1,5 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  CACHE_TTL_PRODUCTS_SEC,
+  cacheKeyProducts,
+  cacheReadThrough,
+} from "@/lib/serverCache";
 import { requireVerifiedSession } from "@/lib/serverAuth";
+import { startRequestLogger } from "@/lib/serverLogger";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Product } from "@/types/database";
 
@@ -16,48 +22,54 @@ export async function GET(request: NextRequest) {
   const auth = await requireVerifiedSession(request);
   if (!auth.ok) return auth.response;
 
+  const logger = startRequestLogger("/api/field/products", auth.session.company_id);
+
   try {
-    const supabase = getSupabaseAdminClient();
-    const { data, error } = await supabase
-      .from("products")
-      .select("*")
-      .eq("company_id", auth.session.company_id)
-      .eq("is_active", true)
-      .order("crop_name", { ascending: true })
-      .order("name", { ascending: true });
+    const companyId = auth.session.company_id;
+    const { data: result, hit } = await cacheReadThrough<{
+      products: Product[];
+      tablesAvailable: boolean;
+      message?: string;
+    }>(cacheKeyProducts(companyId), CACHE_TTL_PRODUCTS_SEC, async () => {
+      const supabase = getSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("is_active", true)
+        .order("crop_name", { ascending: true })
+        .order("name", { ascending: true });
 
-    if (error) {
-      if (isMissingTableError(error.message)) {
-        return NextResponse.json({
-          products: [],
-          tablesAvailable: false,
-          message:
-            "Run supabase/products_catalog.sql in Supabase SQL Editor to enable Products.",
-        });
+      if (error) {
+        if (isMissingTableError(error.message)) {
+          return {
+            products: [],
+            tablesAvailable: false,
+            message:
+              "Run supabase/products_catalog.sql in Supabase SQL Editor to enable Products.",
+          };
+        }
+        throw new Error(`Failed to load products: ${error.message}`);
       }
-      return NextResponse.json(
-        { error: `Failed to load products: ${error.message}` },
-        { status: 500 }
-      );
-    }
 
-    const products: Product[] = ((data ?? []) as Product[]).map((p) => ({
-      ...p,
-      packing_types: Array.isArray(p.packing_types)
-        ? p.packing_types.map((s) => String(s ?? "").trim()).filter(Boolean)
-        : [],
-    }));
+      const products: Product[] = ((data ?? []) as Product[]).map((p) => ({
+        ...p,
+        packing_types: Array.isArray(p.packing_types)
+          ? p.packing_types.map((s) => String(s ?? "").trim()).filter(Boolean)
+          : [],
+      }));
 
-    return NextResponse.json({ products, tablesAvailable: true });
+      return { products, tablesAvailable: true };
+    });
+
+    logger.info("Served active products", { cache_hit: hit, count: result.products.length });
+    return NextResponse.json(result, {
+      headers: { "X-Cache": hit ? "HIT" : "MISS" },
+    });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Unexpected error loading products.",
-      },
-      { status: 500 }
-    );
+    const msg =
+      err instanceof Error ? err.message : "Unexpected error loading products.";
+    logger.error(msg, "PRODUCTS_READ_ERROR");
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

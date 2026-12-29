@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import type {
   Activity,
   CompanyPosition,
@@ -36,7 +37,7 @@ async function apiRequest<T>(
   url: string,
   init: RequestInit = {}
 ): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",

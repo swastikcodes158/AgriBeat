@@ -7,6 +7,11 @@ import {
   normalizeVillageMatchKey,
 } from "@/lib/rowNormalizers";
 import {
+  CACHE_TTL_VILLAGES_SEC,
+  cacheKeyVillages,
+  cacheReadThrough,
+} from "@/lib/serverCache";
+import {
   requireAdminSession,
   resolveServerHierarchyPermissions,
 } from "@/lib/serverAuth";
@@ -103,37 +108,41 @@ export async function GET(request: NextRequest) {
         );
 
     const [allVillages, allFarmers, allRetailers, actResult] = await Promise.all([
-      (async () => {
-        const colsExtended =
-          "id, company_id, region_name, district, taluka, tehsil, village_name, rabi_corn_potential_kg, kharif_corn_potential_kg, lat, lng, assigned_emp_id, beat_day";
-        const colsBase =
-          "id, company_id, region_name, district, taluka, village_name, lat, lng, assigned_emp_id, beat_day";
-        try {
-          return await fetchPaginated<VillageBeat>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("villages_beat")
-              .select(colsExtended)
-              .eq("company_id", companyId)
-              .order("district", { ascending: true })
-              .order("village_name", { ascending: true })
-              .range(from, to);
-            if (error) throw new Error(error.message);
-            return (data ?? []) as unknown as VillageBeat[];
-          });
-        } catch {
-          return fetchPaginated<VillageBeat>(async (from, to) => {
-            const { data, error } = await supabase
-              .from("villages_beat")
-              .select(colsBase)
-              .eq("company_id", companyId)
-              .order("district", { ascending: true })
-              .order("village_name", { ascending: true })
-              .range(from, to);
-            if (error) throw new Error(`Failed to load villages: ${error.message}`);
-            return (data ?? []) as unknown as VillageBeat[];
-          });
+      cacheReadThrough<VillageBeat[]>(
+        cacheKeyVillages(companyId),
+        CACHE_TTL_VILLAGES_SEC,
+        async () => {
+          const colsExtended =
+            "id, company_id, region_name, district, taluka, tehsil, village_name, rabi_corn_potential_kg, kharif_corn_potential_kg, lat, lng, assigned_emp_id, beat_day";
+          const colsBase =
+            "id, company_id, region_name, district, taluka, village_name, lat, lng, assigned_emp_id, beat_day";
+          try {
+            return await fetchPaginated<VillageBeat>(async (from, to) => {
+              const { data, error } = await supabase
+                .from("villages_beat")
+                .select(colsExtended)
+                .eq("company_id", companyId)
+                .order("district", { ascending: true })
+                .order("village_name", { ascending: true })
+                .range(from, to);
+              if (error) throw new Error(error.message);
+              return (data ?? []) as unknown as VillageBeat[];
+            });
+          } catch {
+            return fetchPaginated<VillageBeat>(async (from, to) => {
+              const { data, error } = await supabase
+                .from("villages_beat")
+                .select(colsBase)
+                .eq("company_id", companyId)
+                .order("district", { ascending: true })
+                .order("village_name", { ascending: true })
+                .range(from, to);
+              if (error) throw new Error(`Failed to load villages: ${error.message}`);
+              return (data ?? []) as unknown as VillageBeat[];
+            });
+          }
         }
-      })(),
+      ).then((r) => r.data),
       fetchPaginated<Farmer>(async (from, to) => {
         const { data, error: farmersError } = await supabase
           .from("farmers")

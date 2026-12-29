@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { enqueueBackgroundJob } from "@/lib/jobQueue";
 import { buildStockPointShareText } from "@/lib/salesOrdersApi";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { startRequestLogger } from "@/lib/serverLogger";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { SalesOrder, StockPointNotification } from "@/types/database";
 
@@ -14,6 +17,21 @@ export async function POST(
   });
   if (!auth.ok) return auth.response;
 
+  const logger = startRequestLogger(
+    "/api/sales-orders/[id]/approve",
+    auth.session.company_id
+  );
+  const asyncNotif = request.nextUrl.searchParams.get("async") === "1";
+
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/sales-orders/[id]/approve",
+      operation: "sales_order.approve",
+      request_id: logger.requestId,
+      db_table: "sales_orders",
+    },
+    async (span) => {
   try {
     const { id: orderId } = await context.params;
     if (!orderId) {
@@ -79,6 +97,26 @@ export async function POST(
     const orderObj = updatedOrder as SalesOrder;
     const shareText = buildStockPointShareText(orderObj, companyName);
 
+    // Optional non-blocking notification fan-out via job queue
+    if (asyncNotif) {
+      const job = await enqueueBackgroundJob({
+        companyId,
+        createdBy: auth.session.id,
+        jobType: "stock_point_notification",
+        payload: { sales_order_id: orderObj.id, company_name: companyName },
+      });
+      logger.info("Approved order with async notification job", {
+        order_id: orderObj.id,
+        job_id: job.id,
+      });
+      return NextResponse.json({
+        order: orderObj,
+        notification: null,
+        notification_job_id: job.id,
+        shareText,
+      });
+    }
+
     const { data: notification, error: notifErr } = await supabase
       .from("stock_point_notifications")
       .insert({
@@ -109,12 +147,14 @@ export async function POST(
       );
     }
 
+    span.setStatusCode(200);
     return NextResponse.json({
       order: orderObj,
       notification: notification as StockPointNotification,
       shareText,
     });
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -125,4 +165,6 @@ export async function POST(
       { status: 500 }
     );
   }
+    }
+  );
 }

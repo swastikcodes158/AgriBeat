@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDownlineEmployeeIds } from "@/lib/adminAnalytics";
 import { generateSalesOrderNumber, isTbmOrAbove } from "@/lib/salesOrdersApi";
 import { requireVerifiedSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type {
   Employee,
@@ -138,6 +139,14 @@ export async function POST(request: NextRequest) {
   const auth = await requireVerifiedSession(request);
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/sales-orders",
+      operation: "sales_order.create",
+      db_table: "sales_orders",
+    },
+    async (span) => {
   try {
     const body = (await request.json().catch(() => null)) as {
       order_number?: unknown;
@@ -331,8 +340,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    span.setStatusCode(201);
     return NextResponse.json({ order: data as SalesOrder }, { status: 201 });
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -343,4 +354,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+    }
+  );
 }

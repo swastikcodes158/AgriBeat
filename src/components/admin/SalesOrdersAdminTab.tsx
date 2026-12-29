@@ -36,7 +36,12 @@ import {
 } from "@/lib/salesOrdersApi";
 import { formatDate } from "@/lib/routing";
 import { StagedModal } from "@/components/ui/StagedModal";
-import { SyncProgressBar, TableSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  KpiStripSkeleton,
+  SyncProgressBar,
+  TableSkeleton,
+} from "@/components/ui/Skeleton";
 import {
   blockNegativeKeyDown,
   clampNonNegativeNumber,
@@ -65,6 +70,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
 
   const [dispatchSlip, setDispatchSlip] = useState<{
     order: SalesOrder;
@@ -213,6 +219,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
 
     const targetOrder = editingOrder;
     const prevOrders = orders;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     const optimisticTotal = valid.reduce((sum, i) => sum + getLineItemQty(i), 0);
     const optimisticNotes = editNotes.trim() || null;
     const optimisticSpName = editStockPointName.trim();
@@ -221,6 +228,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
 
     setError(null);
     setNotice(null);
+    setRetryAction(null);
     setEditSaving(true);
     // Optimistic UI update
     setOrders((prev) =>
@@ -260,11 +268,13 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
       await loadData();
     } catch (err) {
       setOrders(prevOrders);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(
         err instanceof Error
           ? err.message
           : "Failed to save updated order details."
       );
+      setRetryAction(() => () => void handleSaveEditQty());
     } finally {
       setEditSaving(false);
     }
@@ -323,8 +333,10 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
 
   async function handleApprove(order: SalesOrder) {
     const prevOrders = orders;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     setError(null);
     setNotice(null);
+    setRetryAction(null);
     setBusyId(order.id);
     // Optimistic UI update
     setOrders((prev) =>
@@ -346,7 +358,9 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
       await loadData();
     } catch (err) {
       setOrders(prevOrders);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(err instanceof Error ? err.message : "Failed to approve order.");
+      setRetryAction(() => () => void handleApprove(order));
     } finally {
       setBusyId(null);
     }
@@ -357,7 +371,9 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
     const target = rejectingOrder;
     const reason = rejectReason.trim();
     const prevOrders = orders;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     setError(null);
+    setRetryAction(null);
     setBusyId(target.id);
     // Optimistic UI update
     setOrders((prev) =>
@@ -375,7 +391,12 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
       await loadData();
     } catch (err) {
       setOrders(prevOrders);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(err instanceof Error ? err.message : "Failed to reject order.");
+      setRetryAction(() => () => {
+        setRejectingOrder(target);
+        setRejectReason(reason);
+      });
     } finally {
       setBusyId(null);
     }
@@ -386,7 +407,9 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
     next: "ACKNOWLEDGED" | "DISPATCHED"
   ) {
     const prevNotifs = notifications;
+    const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     setError(null);
+    setRetryAction(null);
     setBusyId(notifId);
     // Optimistic UI update
     setNotifications((prev) =>
@@ -398,9 +421,11 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
       await loadData();
     } catch (err) {
       setNotifications(prevNotifs);
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY }));
       setError(
         err instanceof Error ? err.message : "Failed to update notification."
       );
+      setRetryAction(() => () => void handleNotifStatus(notifId, next));
     } finally {
       setBusyId(null);
     }
@@ -492,11 +517,14 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
 
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-          <span className="break-words">{error}</span>
+          <span className="min-w-0 break-words">{error}</span>
           <button
             type="button"
-            onClick={() => void loadData()}
-            className="shrink-0 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
+            onClick={() => {
+              if (retryAction) retryAction();
+              else void loadData();
+            }}
+            className="min-h-[36px] shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
           >
             Retry
           </button>
@@ -508,26 +536,30 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
         </div>
       )}
 
-      {/* KPI Strip */}
-      <section className="grid grid-cols-5 gap-3">
-        {[
-          { label: "Total Orders", value: counts.total, color: "text-slate-900" },
-          { label: "Pending Approval", value: counts.pending, color: "text-amber-700" },
-          { label: "Approved / Sent", value: counts.approved, color: "text-emerald-800" },
-          { label: "Dispatched", value: counts.dispatched, color: "text-sky-800" },
-          { label: "Total Packets", value: counts.packets, color: "text-indigo-800" },
-        ].map((kpi) => (
-          <article
-            key={kpi.label}
-            className="rounded-2xl border border-slate-200/85 bg-white p-3.5 shadow-sm"
-          >
-            <p className="text-[11px] font-bold text-slate-500">{kpi.label}</p>
-            <p className={`mt-1 text-2xl font-extrabold tabular-nums ${kpi.color}`}>
-              {kpi.value.toLocaleString("en-IN")}
-            </p>
-          </article>
-        ))}
-      </section>
+      {/* KPI Strip (CLS-safe min-height & responsive grid) */}
+      {loading && orders.length === 0 ? (
+        <KpiStripSkeleton count={5} />
+      ) : (
+        <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {[
+            { label: "Total Orders", value: counts.total, color: "text-slate-900" },
+            { label: "Pending Approval", value: counts.pending, color: "text-amber-700" },
+            { label: "Approved / Sent", value: counts.approved, color: "text-emerald-800" },
+            { label: "Dispatched", value: counts.dispatched, color: "text-sky-800" },
+            { label: "Total Packets", value: counts.packets, color: "text-indigo-800" },
+          ].map((kpi) => (
+            <article
+              key={kpi.label}
+              className="min-h-[82px] rounded-2xl border border-slate-200/85 bg-white p-3.5 shadow-sm"
+            >
+              <p className="text-[11px] font-bold text-slate-500">{kpi.label}</p>
+              <p className={`mt-1 text-2xl font-extrabold tabular-nums ${kpi.color}`}>
+                {kpi.value.toLocaleString("en-IN")}
+              </p>
+            </article>
+          ))}
+        </section>
+      )}
 
       <SyncProgressBar active={loading} label="Syncing sales orders..." />
 
@@ -584,9 +616,45 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
 
         {loading && orders.length === 0 ? (
           <TableSkeleton rows={5} cols={6} />
+        ) : filteredOrders.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              compact
+              icon={<ShoppingCart className="h-5 w-5" />}
+              title={
+                statusFilter === "ALL"
+                  ? "No sales orders yet"
+                  : `No ${statusFilter.toLowerCase().replace(/_/g, " ")} orders`
+              }
+              description={
+                statusFilter === "ALL"
+                  ? "New distributor sales orders submitted from /field will appear here for Admin approval."
+                  : "Try switching back to All orders or refresh the queue."
+              }
+              action={
+                statusFilter !== "ALL" ? (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("ALL")}
+                    className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                  >
+                    Show All Orders
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void loadData()}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Refresh Queue
+                  </button>
+                )
+              }
+            />
+          </div>
         ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-xs">
+          <table className="w-full min-w-[960px] text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Order #</th>
@@ -599,23 +667,11 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredOrders.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-xs text-slate-500"
-                  >
-                    {loading
-                      ? "Loading sales orders..."
-                      : "No sales orders match this filter."}
-                  </td>
-                </tr>
-              ) : (
-                filteredOrders.map((ord) => {
+              {filteredOrders.map((ord) => {
                   const meta = getSalesOrderStatusMeta(ord.status);
                   const busy = busyId === ord.id;
                   return (
-                    <tr key={ord.id} className="hover:bg-slate-50/60">
+                    <tr key={ord.id} className="min-h-[72px] hover:bg-slate-50/60">
                       <td className="px-4 py-3 font-mono font-bold text-slate-900">
                         {ord.order_number}
                       </td>
@@ -673,7 +729,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
                       </td>
                       <td className="px-3 py-3">
                         <span
-                          className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.classes}`}
+                          className={`inline-flex min-w-[148px] items-center justify-center rounded-full border px-2.5 py-0.5 text-center text-[10px] font-bold ${meta.classes}`}
                         >
                           {meta.label}
                         </span>
@@ -749,8 +805,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
         </div>
@@ -768,16 +823,29 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
           </div>
         </div>
         {notifications.length === 0 ? (
-          <p className="px-4 py-6 text-center text-xs text-slate-500">
-            No stock point notifications logged yet. Approve a pending order to
-            generate an instant dispatch alert.
-          </p>
+          <div className="p-4">
+            <EmptyState
+              compact
+              icon={<Bell className="h-5 w-5" />}
+              title="No stock point notifications yet"
+              description="Approve a pending sales order to generate an instant dispatch notification for the Stock Point."
+              action={
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Refresh Log
+                </button>
+              }
+            />
+          </div>
         ) : (
           <ul className="divide-y divide-slate-100">
             {notifications.map((n) => (
               <li
                 key={n.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">

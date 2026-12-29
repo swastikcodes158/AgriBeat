@@ -32,6 +32,7 @@ import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
 import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
 import { OriginMenu } from "@/components/ui/OriginMenu";
+import { PageTransition } from "@/components/ui/PageTransition";
 import { SyncProgressBar } from "@/components/ui/Skeleton";
 import { useScrollPreservation } from "@/hooks/useScrollPreservation";
 import { shouldPromptForRealName } from "@/lib/profileName";
@@ -630,6 +631,7 @@ function AdminDashboardContent({
           </div>
         )}
 
+        <PageTransition transitionKey={safeActiveTab} className="space-y-4">
         {safeActiveTab === "analytics" ? (
           <>
             <AdminFilterBar
@@ -719,6 +721,7 @@ function AdminDashboardContent({
             initialHasSegmentColumn={dataset?.hasFormSegmentColumn ?? true}
           />
         ) : null}
+        </PageTransition>
       </main>
 
       {managingEmployee && dataset && canEditHierarchy && (

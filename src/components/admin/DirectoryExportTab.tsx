@@ -18,6 +18,8 @@ import {
   formatDistrictVillageLabel,
   sortVillagesByDistrictAndName,
 } from "@/lib/villageSort";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { TableSkeleton } from "@/components/ui/Skeleton";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
 type DirectoryMode = "farmers" | "retailers" | "villages";
@@ -228,8 +230,12 @@ export function DirectoryExportTab({
   if (loading) {
     return (
       <div className="space-y-3">
-        <div className="h-20 animate-pulse rounded-2xl bg-white" />
-        <div className="h-64 animate-pulse rounded-2xl bg-white" />
+        <div className="min-h-[68px] rounded-2xl border border-slate-200/85 bg-white p-4">
+          <div className="ab-shimmer h-8 w-full max-w-md rounded-xl" />
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white">
+          <TableSkeleton rows={6} cols={6} />
+        </div>
       </div>
     );
   }
@@ -341,11 +347,24 @@ export function DirectoryExportTab({
               <tbody className="divide-y divide-slate-100">
                 {filteredFarmers.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-8 text-center text-xs text-slate-500"
-                    >
-                      No farmers found matching your search.
+                    <td colSpan={6} className="p-4">
+                      <EmptyState
+                        compact
+                        icon={<Sprout className="h-5 w-5" />}
+                        title="No farmers found"
+                        description="Try clearing your search filter to view all mapped farmers."
+                        action={
+                          searchQuery.trim() ? (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery("")}
+                              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Clear Search
+                            </button>
+                          ) : undefined
+                        }
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -436,11 +455,24 @@ export function DirectoryExportTab({
               <tbody className="divide-y divide-slate-100">
                 {filteredRetailers.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={5}
-                      className="px-4 py-8 text-center text-xs text-slate-500"
-                    >
-                      No retailers found matching your search.
+                    <td colSpan={5} className="p-4">
+                      <EmptyState
+                        compact
+                        icon={<Store className="h-5 w-5" />}
+                        title="No retailers found"
+                        description="Try clearing your search filter to view all mapped retailers."
+                        action={
+                          searchQuery.trim() ? (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery("")}
+                              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Clear Search
+                            </button>
+                          ) : undefined
+                        }
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -512,11 +544,24 @@ export function DirectoryExportTab({
               <tbody className="divide-y divide-slate-100">
                 {filteredVillages.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-8 text-center text-xs text-slate-500"
-                    >
-                      No villages found matching your search.
+                    <td colSpan={6} className="p-4">
+                      <EmptyState
+                        compact
+                        icon={<MapPin className="h-5 w-5" />}
+                        title="No villages found"
+                        description="Try clearing your search filter to view all villages."
+                        action={
+                          searchQuery.trim() ? (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery("")}
+                              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Clear Search
+                            </button>
+                          ) : undefined
+                        }
+                      />
                     </td>
                   </tr>
                 ) : (

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COMPANY_CODE, DEMO_COMPANY_ID, EMPLOYEE_COLUMNS } from "@/lib/constants";
+import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import {
   clearSessionCookieOnResponse,
   extractEmployeeFromRpc,
@@ -171,8 +172,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Strict Single-Device Lock: claim lock via Supabase RPC before issuing session cookie
-    if (deviceId) {
+    // Strict Single-Device Lock (feature-flagged, default OFF until production rollout)
+    if (isSingleDeviceLockEnabled() && deviceId) {
       const lockRes = await supabase.rpc("claim_employee_device_lock", {
         p_emp_id: fullEmployee.id,
         p_device_id: deviceId,

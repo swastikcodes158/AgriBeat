@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminSession } from "@/lib/serverAuth";
+import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { SalesOrder } from "@/types/database";
 
@@ -13,6 +14,14 @@ export async function POST(
   });
   if (!auth.ok) return auth.response;
 
+  return withServerSpan(
+    {
+      company_id: auth.session.company_id,
+      route: "/api/sales-orders/[id]/reject",
+      operation: "sales_order.reject",
+      db_table: "sales_orders",
+    },
+    async (span) => {
   try {
     const { id: orderId } = await context.params;
     const body = (await request.json().catch(() => null)) as {
@@ -73,8 +82,10 @@ export async function POST(
       );
     }
 
+    span.setStatusCode(200);
     return NextResponse.json({ order: data as SalesOrder });
   } catch (err) {
+    span.setStatusCode(500);
     return NextResponse.json(
       {
         error:
@@ -85,4 +96,6 @@ export async function POST(
       { status: 500 }
     );
   }
+    }
+  );
 }
