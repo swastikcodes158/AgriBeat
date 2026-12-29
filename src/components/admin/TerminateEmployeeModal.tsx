@@ -142,7 +142,7 @@ export function TerminateEmployeeModal({
                 onChange={(e) => setReplacementId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20"
               >
-                <option value="">Choose an active MPSR employee...</option>
+                <option value="">Choose an active employee...</option>
                 {replacementCandidates.map((cand) => (
                   <option key={cand.id} value={cand.id}>
                     {cand.name} ({cand.designation}

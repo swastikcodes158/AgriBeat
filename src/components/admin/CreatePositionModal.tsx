@@ -33,8 +33,8 @@ interface CreatePositionModalProps {
 
 const PRESET_TEMPLATES = [
   { name: "Business Head", rank: 1, canEdit: true },
-  { name: "South-West Business Head", rank: 2, canEdit: true },
-  { name: "MPSR Head", rank: 3, canEdit: true },
+  { name: "Regional Business Head", rank: 2, canEdit: true },
+  { name: "Zonal Head", rank: 3, canEdit: true },
   { name: "TBM", rank: 4, canEdit: false },
   { name: "SO / SA", rank: 5, canEdit: false },
   { name: "FS", rank: 6, canEdit: false },
@@ -166,7 +166,7 @@ export function CreatePositionModal({
               Manage Org Positions &amp; Ranks
             </h2>
             <p className="text-[11px] text-emerald-100/90">
-              Define custom titles (e.g., Business Head → South-West Business Head → MPSR Head → lower tiers).
+              Define custom titles (e.g., Business Head → Regional Business Head → Zonal Head → lower tiers).
             </p>
           </div>
           <button
@@ -309,8 +309,8 @@ export function CreatePositionModal({
                   <span>Can Edit Team Hierarchy</span>
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Keep <strong>OFF</strong> for positions below MPSR Head. Enable only for
-                  top leadership slots (Business Head, South-West Business Head, MPSR Heads).
+                  Keep <strong>OFF</strong> for positions below Zonal Head. Enable only for
+                  top leadership slots (Business Head, Regional Business Head, Zonal Heads).
                 </p>
               </div>
             </label>

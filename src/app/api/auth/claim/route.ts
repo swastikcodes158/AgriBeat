@@ -8,6 +8,7 @@ import {
   isSecureRequest,
   setSessionCookieOnResponse,
 } from "@/lib/serverAuth";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { normalizeMobileInput } from "@/lib/routing";
 import { getSupabaseServerAuthClient } from "@/lib/supabaseAdmin";
 import type { Employee } from "@/types/database";
@@ -48,6 +49,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Please select your name from the list." },
         { status: 400 }
+      );
+    }
+
+    const rl = checkRateLimit({
+      scope: "auth:claim",
+      ip: getClientIp(request),
+      identifier: realMobile || empId,
+      limit: 8,
+      windowSec: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many activation attempts. Please wait ${rl.retryAfterSec}s and try again.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSec) },
+        }
       );
     }
     if (!activationCode) {

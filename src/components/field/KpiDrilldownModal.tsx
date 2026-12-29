@@ -339,9 +339,6 @@ export function KpiDrilldownModal({
                         <span className="rounded-lg bg-slate-100 px-2 py-1 text-slate-700">
                           KH26: {f.kh26Pkts}
                         </span>
-                        <span className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800">
-                          KH27: {f.kh27PlannedPkts}
-                        </span>
                         <span className="rounded-lg bg-amber-50 px-2 py-1 text-amber-800">
                           {lang === "hi" ? "विज़िट" : "Visits"}: {f.visits}
                         </span>

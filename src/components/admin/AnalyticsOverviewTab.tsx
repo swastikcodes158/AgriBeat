@@ -189,15 +189,15 @@ export function AnalyticsOverviewTab({
           </div>
         </article>
 
-        {/* 3. KH26 Actual vs KH27 Planned Packets */}
+        {/* 3. KH26 Actual Packets */}
         <article className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                3. KH26 Actual vs KH27 Planned
+                3. KH26 Actual Packets
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                <OdometerNumber value={kpis.kh27PlannedPkts} />{" "}
+                <OdometerNumber value={kpis.kh26Pkts} />{" "}
                 <span className="text-sm font-semibold text-slate-500">pkts</span>
               </p>
             </div>
@@ -207,36 +207,22 @@ export function AnalyticsOverviewTab({
           </div>
           <div className="mt-3 flex items-center justify-between gap-2 text-xs">
             <span className="text-slate-600">
-              KH26 Actual: <strong>{kpis.kh26Pkts.toLocaleString("en-IN")}</strong> pkts
+              Recorded across{" "}
+              <strong>{kpis.farmersSurveyedCount.toLocaleString("en-IN")}</strong>{" "}
+              mapped farmers
             </span>
-            {kpis.yoyGrowthPct !== null ? (
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                  kpis.yoyGrowthPct >= 0
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-red-100 text-red-800"
-                }`}
-              >
-                {kpis.yoyGrowthPct >= 0 ? "+" : ""}
-                {kpis.yoyGrowthPct}% YoY
-              </span>
-            ) : (
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                — YoY
-              </span>
-            )}
           </div>
         </article>
 
-        {/* 4. New Farmer Conversions */}
+        {/* 4. New Farmer Records */}
         <article className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                4. New Farmer Conversions
+                4. Mapped Farmers
               </p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">
-                <OdometerNumber value={kpis.zeroToBuyerConverts} />
+                <OdometerNumber value={kpis.farmersSurveyedCount} />
               </p>
             </div>
             <div className="rounded-xl bg-amber-50 p-2 text-amber-700">
@@ -244,9 +230,8 @@ export function AnalyticsOverviewTab({
             </div>
           </div>
           <p className="mt-3 text-xs text-slate-600">
-            Zero-to-buyer converts (<code className="font-mono text-[11px]">KH26=0 → KH27&gt;0</code>)
-            across <strong>{kpis.farmersSurveyedCount.toLocaleString("en-IN")}</strong>{" "}
-            farmer records
+            Users: <strong>{kpis.lgUsersCount.toLocaleString("en-IN")}</strong> • Non-Users:{" "}
+            <strong>{kpis.lgNonUsersCount.toLocaleString("en-IN")}</strong>
           </p>
         </article>
 
@@ -321,13 +306,13 @@ export function AnalyticsOverviewTab({
         </article>
       </section>
 
-      {/* Visual Analytics 1: District-Wise MPSR Performance Table */}
+      {/* Visual Analytics 1: District-Wise Performance Table */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-emerald-700" />
             <h3 className="text-sm font-bold text-slate-900">
-              District-Wise MPSR Performance
+              District-Wise Sales Progress
             </h3>
           </div>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
@@ -345,8 +330,6 @@ export function AnalyticsOverviewTab({
                 <th className="px-3 py-3 text-right">Farmers</th>
                 <th className="px-3 py-3 text-right">Total Acres</th>
                 <th className="px-3 py-3 text-right">KH26 Pkts</th>
-                <th className="px-3 py-3 text-right">KH27 Plan</th>
-                <th className="px-3 py-3 text-right">Growth %</th>
                 <th className="px-4 py-3 text-right">GPS Verified %</th>
               </tr>
             </thead>
@@ -354,7 +337,7 @@ export function AnalyticsOverviewTab({
               {districtRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={7}
                     className="px-4 py-8 text-center text-xs text-slate-500"
                   >
                     No district activity found for the selected filters.
@@ -384,25 +367,6 @@ export function AnalyticsOverviewTab({
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-700">
                       {row.kh26Pkts.toLocaleString("en-IN")}
-                    </td>
-                    <td className="px-3 py-3 text-right font-bold tabular-nums text-emerald-800">
-                      {row.kh27PlannedPkts.toLocaleString("en-IN")}
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      {row.growthPct === null ? (
-                        <span className="text-slate-400">—</span>
-                      ) : (
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            row.growthPct >= 0
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-red-100 text-red-800"
-                          }`}
-                        >
-                          {row.growthPct >= 0 ? "+" : ""}
-                          {row.growthPct}%
-                        </span>
-                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center justify-end gap-2">
@@ -441,7 +405,7 @@ export function AnalyticsOverviewTab({
         </div>
         <div className="grid gap-6 lg:grid-cols-3">
           <HorizontalBarGroup
-            title="Preferred LG Hybrids"
+            title="Preferred Brand Hybrids"
             subtitle="From demo visits, group meetings & custom responses"
             items={hybridBreakdown}
             barClass="bg-gradient-to-r from-emerald-700 to-emerald-500"
@@ -455,11 +419,11 @@ export function AnalyticsOverviewTab({
             emptyText="No competitor brand keys found in custom_responses_json yet."
           />
           <HorizontalBarGroup
-            title="Retailer KH27 Sales Plans"
+            title="Retailer Sales Plans"
             subtitle="Distribution of committed bag tiers"
             items={retailerPlanBreakdown}
             barClass="bg-gradient-to-r from-sky-600 to-indigo-500"
-            emptyText="No retailer KH27 bag commitments recorded yet."
+            emptyText="No retailer bag commitments recorded yet."
           />
         </div>
       </section>

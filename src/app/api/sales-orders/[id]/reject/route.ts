@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { writeAuditLog } from "@/lib/auditLog";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
@@ -81,6 +82,16 @@ export async function POST(
         { status: error?.code === "42501" ? 403 : 500 }
       );
     }
+
+    await writeAuditLog({
+      companyId: auth.session.company_id,
+      actorEmployeeId: auth.session.id,
+      action: "sales_order.rejected",
+      entityType: "sales_order",
+      entityId: (data as SalesOrder).id,
+      afterJson: { status: "REJECTED", rejection_reason: reason },
+      request,
+    });
 
     span.setStatusCode(200);
     return NextResponse.json({ order: data as SalesOrder });

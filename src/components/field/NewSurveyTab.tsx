@@ -1253,7 +1253,7 @@ export function NewSurveyTab({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className="grid grid-cols-2 gap-1.5 text-center">
                       <div className="rounded-lg bg-white px-2 py-1.5 ring-1 ring-indigo-100">
                         <p className="truncate text-[9px] font-semibold text-slate-500">
                           {t(lang, "totalAcres")}
@@ -1268,14 +1268,6 @@ export function NewSurveyTab({
                         </p>
                         <p className="font-extrabold text-slate-900">
                           {existingFarmer.kh26_pkts ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-white px-2 py-1.5 ring-1 ring-indigo-100">
-                        <p className="truncate text-[9px] font-semibold text-slate-500">
-                          {t(lang, "kh27PlannedPkts")}
-                        </p>
-                        <p className="font-extrabold text-emerald-800">
-                          {existingFarmer.kh27_planned_pkts ?? 0}
                         </p>
                       </div>
                     </div>
@@ -1552,7 +1544,7 @@ export function NewSurveyTab({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <div>
               <label
                 htmlFor="farmer-acres"
@@ -1604,31 +1596,6 @@ export function NewSurveyTab({
                     ? "border-emerald-200 bg-emerald-50/60"
                     : "border-slate-300 bg-white"
                 }`}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="farmer-kh27"
-                className="mb-1 block truncate text-[11px] font-bold text-emerald-800"
-              >
-                {t(lang, "kh27PlannedPkts")}
-              </label>
-              <input
-                id="farmer-kh27"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step="1"
-                value={kh27PlannedPkts}
-                onKeyDown={blockNegativeKeyDown}
-                onChange={(e) =>
-                  setKh27PlannedPkts(clampNonNegativeString(e.target.value))
-                }
-                onBlur={() =>
-                  setKh27PlannedPkts(clampNonNegativeString(kh27PlannedPkts))
-                }
-                className="min-h-[44px] w-full rounded-xl border-2 border-emerald-500 bg-emerald-50/30 px-2.5 text-sm font-bold text-emerald-950 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-600/20"
               />
             </div>
           </div>

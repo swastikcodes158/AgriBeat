@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { writeAuditLog } from "@/lib/auditLog";
 import { cacheDel, cacheKeyVillages } from "@/lib/serverCache";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
@@ -38,6 +39,8 @@ export async function POST(
       .update({
         access_status: "terminated",
         terminated_at: nowIso,
+        session_revoked_at: nowIso,
+        is_active: false,
       })
       .eq("id", terminatedEmpId)
       .eq("company_id", auth.session.company_id);
@@ -74,6 +77,22 @@ export async function POST(
         { status: 500 }
       );
     }
+
+    await writeAuditLog({
+      companyId: auth.session.company_id,
+      actorEmployeeId: auth.session.id,
+      action: "employee.terminated",
+      entityType: "employee",
+      entityId: terminatedEmpId,
+      afterJson: {
+        access_status: "terminated",
+        is_active: false,
+        session_revoked_at: nowIso,
+        replacement_emp_id: replacementEmpId,
+        transferred_villages: (moved ?? []).length,
+      },
+      request,
+    });
 
     await cacheDel(cacheKeyVillages(auth.session.company_id));
     return NextResponse.json({ transferredCount: (moved ?? []).length });

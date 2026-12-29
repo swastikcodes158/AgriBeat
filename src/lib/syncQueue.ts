@@ -10,6 +10,13 @@ import {
   type SaveRetailerInput,
 } from "@/lib/fieldApi";
 import { isLikelyNetworkError } from "@/lib/offlineCache";
+import {
+  idbCountSubmissions,
+  idbListSubmissions,
+  idbRemoveSubmission,
+  type OfflinePhotoAttachment,
+} from "@/lib/offlineDb";
+import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 
 const QUEUE_STORAGE_KEY = "agribeat_pending_queue_v1";
 
@@ -88,6 +95,193 @@ export function enqueuePendingSurvey(
   queue.push(item);
   writePendingQueue(queue);
   return item;
+}
+
+export async function getTotalPendingCountForEmployee(
+  companyId: string,
+  empId: string
+): Promise<number> {
+  const localCount = getPendingCountForEmployee(companyId, empId);
+  const idbCount = await idbCountSubmissions(companyId, empId);
+  return localCount + idbCount;
+}
+
+async function uploadOfflinePhotos(
+  photos: OfflinePhotoAttachment[] | undefined
+): Promise<string[]> {
+  if (!photos || photos.length === 0) return [];
+  const uploaded: string[] = [];
+  for (const photo of photos) {
+    const fd = new FormData();
+    fd.append("file", photo.blob, photo.name || "proof.jpg");
+    const res = await fetchWithTimeout("/api/uploads/activity-photo", {
+      method: "POST",
+      credentials: "same-origin",
+      body: fd,
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      throw new Error(payload?.error || "Failed to upload photo proof.");
+    }
+    const payload = (await res.json().catch(() => null)) as {
+      path?: string;
+      signedUrl?: string | null;
+    } | null;
+    if (payload?.path) uploaded.push(payload.path);
+  }
+  return uploaded;
+}
+
+/**
+ * Drains the IndexedDB FIFO queue (activities with photo proofs + sales orders)
+ * using idempotency keys so retries never duplicate records or double-award points.
+ */
+export async function flushOfflineIdbQueue(
+  companyId: string,
+  empId: string
+): Promise<{ synced: number; failed: number; remaining: number; lastError?: string }> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return {
+      synced: 0,
+      failed: 0,
+      remaining: await idbCountSubmissions(companyId, empId),
+    };
+  }
+
+  const items = await idbListSubmissions(companyId, empId);
+  let synced = 0;
+  let failed = 0;
+  let lastError: string | undefined;
+
+  for (const item of items) {
+    try {
+      if (item.kind === "sales_order") {
+        const res = await fetchWithTimeout("/api/sales-orders", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...item.payload,
+            idempotency_key: item.idempotencyKey,
+          }),
+        });
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(errPayload?.error || "Failed to sync sales order.");
+        }
+        await idbRemoveSubmission(item.id);
+        synced += 1;
+      } else if (item.kind === "travel_start") {
+        const photoUrls = await uploadOfflinePhotos(item.photos);
+        const res = await fetchWithTimeout("/api/travel-logs", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...item.payload,
+            start_photo_url: photoUrls[0] ?? item.payload.start_photo_url ?? null,
+            idempotency_key: item.idempotencyKey,
+          }),
+        });
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(errPayload?.error || "Failed to sync day start log.");
+        }
+        await idbRemoveSubmission(item.id);
+        synced += 1;
+      } else if (item.kind === "travel_end") {
+        const logId = String(item.payload.log_id ?? "");
+        const photoUrls = await uploadOfflinePhotos(item.photos);
+        const res = await fetchWithTimeout(
+          `/api/travel-logs/${encodeURIComponent(logId)}/checkout`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...item.payload,
+              end_photo_url: photoUrls[0] ?? item.payload.end_photo_url ?? null,
+              idempotency_key: item.idempotencyKey,
+            }),
+          }
+        );
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(errPayload?.error || "Failed to sync day end log.");
+        }
+        await idbRemoveSubmission(item.id);
+        synced += 1;
+      } else if (item.kind === "complaint") {
+        const photoUrls = await uploadOfflinePhotos(item.photos);
+        const existingPhotos = Array.isArray(item.payload.photo_urls)
+          ? (item.payload.photo_urls as string[])
+          : [];
+        const res = await fetchWithTimeout("/api/complaints", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...item.payload,
+            idempotency_key: item.idempotencyKey,
+            photo_urls: [...existingPhotos, ...photoUrls],
+          }),
+        });
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(errPayload?.error || "Failed to sync complaint.");
+        }
+        await idbRemoveSubmission(item.id);
+        synced += 1;
+      } else {
+        const photoUrls = await uploadOfflinePhotos(item.photos);
+        const existingPhotos = Array.isArray(item.payload.photo_urls)
+          ? (item.payload.photo_urls as string[])
+          : [];
+        const res = await fetchWithTimeout("/api/activities", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...item.payload,
+            idempotency_key: item.idempotencyKey,
+            photo_urls: [...existingPhotos, ...photoUrls],
+          }),
+        });
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(errPayload?.error || "Failed to sync activity.");
+        }
+        await idbRemoveSubmission(item.id);
+        synced += 1;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Sync failed";
+      lastError = msg;
+      failed += 1;
+      if (isLikelyNetworkError(err)) {
+        break; // Preserve FIFO ordering until connectivity returns
+      }
+    }
+  }
+
+  return {
+    synced,
+    failed,
+    remaining: await idbCountSubmissions(companyId, empId),
+    lastError,
+  };
 }
 
 /**
@@ -206,6 +400,14 @@ export async function flushPendingQueue(
 
     writePendingQueue(kept);
 
+    // Also drain IndexedDB FIFO queue (activities with photo proofs + sales orders)
+    const idbRes = await flushOfflineIdbQueue(companyId, empId);
+    synced += idbRes.synced;
+    failed += idbRes.failed;
+    if (idbRes.lastError && !lastError) {
+      lastError = idbRes.lastError;
+    }
+
     let latestPoints: number | undefined;
     if (synced > 0) {
       try {
@@ -218,9 +420,10 @@ export async function flushPendingQueue(
     return {
       synced,
       failed,
-      remaining: kept.filter(
-        (item) => item.companyId === companyId && item.empId === empId
-      ).length,
+      remaining:
+        kept.filter(
+          (item) => item.companyId === companyId && item.empId === empId
+        ).length + idbRes.remaining,
       pointsAwardedCount,
       latestPoints,
       lastError,

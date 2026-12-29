@@ -38,7 +38,7 @@ export const DESIGNATION_OPTIONS = [
   { value: "FS", label: "FS — Field Supervisor", rank: 3 },
   { value: "SO_SA", label: "SO_SA — Sales Officer / SA", rank: 4 },
   { value: "TBM", label: "TBM — Territory Business Manager", rank: 5 },
-  { value: "ZONAL_HEAD", label: "ZONAL_HEAD — Zonal Head (MPSR)", rank: 6 },
+  { value: "ZONAL_HEAD", label: "ZONAL_HEAD — Zonal Head", rank: 6 },
 ] as const;
 
 export type DatePreset = "all" | "today" | "7d" | "30d" | "custom";

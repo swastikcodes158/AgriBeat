@@ -206,7 +206,7 @@ export async function exportCorporateExcelReport(
           ? ` | Dates: ${bounds.from || "Start"} to ${bounds.to || "Today"}`
           : ""
       })`
-    : "All MPSR Data Till Date";
+    : "All Regional Data Till Date";
 
   // ------------------------------------------------------------------
   // TAB 1: Executive Summary (incl. Villages & Corn Potential KG)
@@ -232,26 +232,24 @@ export async function exportCorporateExcelReport(
   );
 
   const summaryRows: Array<Array<string | number>> = [
-    ["AgriBeat — Corporate MPSR Report", ""],
+    ["AgriBeat — Regional Sales Progress Report", ""],
     ["Company", options.companyCode],
     ["Region", options.regionName],
     ["Export Scope", scopeLabel],
     ["Generated On", new Date().toLocaleString("en-IN")],
     ["", ""],
-    ["KEY MPSR TOTALS", "Value"],
+    ["KEY REGIONAL TOTALS", "Value"],
     ["Total Activities Logged", analytics.kpis.totalSurveys],
     ["Unique Farmers Covered", exportFarmers.length],
     ["Unique Retailers Covered", exportRetailers.length],
     ["Total Agri Land (Acres)", analytics.kpis.totalAcres],
     ["KH26 Pkts Sown", analytics.kpis.kh26Pkts],
-    ["KH27 Planned Pkts", analytics.kpis.kh27PlannedPkts],
     ["Total Rabi Crop Potential (KG)", totalRabiPotentialKg],
     ["Total Kharif Crop Potential (KG)", totalKharifPotentialKg],
     ["Overall GPS Verified %", `${analytics.kpis.gpsVerifiedPct}%`],
     ["", ""],
     [
       "DISTRICT-WISE BREAKDOWN",
-      "",
       "",
       "",
       "",
@@ -264,7 +262,6 @@ export async function exportCorporateExcelReport(
       "Farmers Covered",
       "Total Agri Land (Acres)",
       "KH26 Pkts",
-      "KH27 Planned Pkts",
       "Activities Logged",
     ],
     ...analytics.districtRows.map((d) => [
@@ -273,7 +270,6 @@ export async function exportCorporateExcelReport(
       d.farmersSurveyed,
       d.totalAcres,
       d.kh26Pkts,
-      d.kh27PlannedPkts,
       d.surveysCount,
     ]),
     ["", ""],
@@ -378,7 +374,6 @@ export async function exportCorporateExcelReport(
     "User Status",
     "Total Agri Land (Acres)",
     "KH26 Pkts",
-    "KH27 Planned Pkts",
     "Total Activities",
     "Last Visited Date",
   ];
@@ -394,7 +389,6 @@ export async function exportCorporateExcelReport(
       f.user_status ?? "",
       Number(f.total_acres ?? 0),
       Number(f.kh26_pkts ?? 0),
-      Number(f.kh27_planned_pkts ?? 0),
       Number(f.survey_count ?? 0),
       f.last_visited_at ? formatDate(f.last_visited_at) : "",
     ];
@@ -411,7 +405,7 @@ export async function exportCorporateExcelReport(
     "Retailer Firm Name",
     "10-Digit Mobile",
     "Place / Town",
-    "KH27 Sales Plan",
+    "Sales Plan",
     "Total Activities",
     "Last Visited Date",
   ];
@@ -493,7 +487,7 @@ export async function exportCorporateExcelReport(
   autoSizeWorksheetColumns(XLSX, wsTeam, []);
   XLSX.utils.book_append_sheet(wb, wsTeam, "Team Performance");
 
-  const filename = `AgriBeat_MPSR_Corporate_Report_${dateStamp}.xlsx`;
+  const filename = `AgriBeat_Sales_Progress_Report_${dateStamp}.xlsx`;
   XLSX.writeFile(wb, filename);
 
   return {

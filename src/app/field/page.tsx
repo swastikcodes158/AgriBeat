@@ -6,6 +6,7 @@ import { Info } from "lucide-react";
 import { clearServerSessionCookie, clearSession } from "@/lib/auth";
 import { setDeviceResetNotice } from "@/lib/deviceLock";
 import { AuthGuard } from "@/components/AuthGuard";
+import { ConsentOnboardingModal } from "@/components/ConsentOnboardingModal";
 import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
 import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
@@ -19,7 +20,9 @@ import { KpiDrilldownModal } from "@/components/field/KpiDrilldownModal";
 import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
+import { OdometerWidget } from "@/components/field/OdometerWidget";
 import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
+import { ProductComplaintModal } from "@/components/field/ProductComplaintModal";
 import { SalesOrdersTab } from "@/components/field/SalesOrdersTab";
 import { PageTransition } from "@/components/ui/PageTransition";
 import { SurveyConfirmOverlay } from "@/components/field/SurveyConfirmOverlay";
@@ -49,7 +52,7 @@ import {
 import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import {
   flushPendingQueue,
-  getPendingCountForEmployee,
+  getTotalPendingCountForEmployee,
 } from "@/lib/syncQueue";
 import type { Company, Employee, FormField, VillageBeat } from "@/types/database";
 
@@ -82,6 +85,7 @@ function FieldAppContent({
   } | null>(null);
   const [drilldownCategory, setDrilldownCategory] =
     useState<DrilldownCategory | null>(null);
+  const [showComplaintModal, setShowComplaintModal] = useState(false);
   const [showExitModal, setShowExitModal] = useState(false);
 
   const { saveNow: saveFieldScroll } = useScrollPreservation(
@@ -227,12 +231,14 @@ function FieldAppContent({
   }, []);
 
   const refreshPendingCount = useCallback(() => {
-    setPendingCount(getPendingCountForEmployee(company.id, employee.id));
+    void getTotalPendingCountForEmployee(company.id, employee.id)
+      .then((total) => setPendingCount(total))
+      .catch(() => {});
   }, [company.id, employee.id]);
 
   const triggerQueueSync = useCallback(async () => {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    const count = getPendingCountForEmployee(company.id, employee.id);
+    const count = await getTotalPendingCountForEmployee(company.id, employee.id);
     if (count === 0) {
       setPendingCount(0);
       return;
@@ -509,6 +515,14 @@ function FieldAppContent({
         {/* Default landing tab: Personal Employee Dashboard */}
         {activeTab === "dashboard" && (
           <PageTransition transitionKey="dashboard">
+          <div className="mb-3">
+            <OdometerWidget
+              companyId={company.id}
+              empId={employee.id}
+              lang={lang}
+              onPendingChanged={refreshPendingCount}
+            />
+          </div>
           <DashboardTab
             employee={employee}
             company={company}
@@ -525,6 +539,7 @@ function FieldAppContent({
             }}
             onStartSurveyInVillage={handleStartSurveyInVillage}
             onOpenDrilldown={(category) => setDrilldownCategory(category)}
+            onOpenComplaint={() => setShowComplaintModal(true)}
           />
           </PageTransition>
         )}
@@ -592,6 +607,22 @@ function FieldAppContent({
             onOpenAddVillage={() => {
               setAddVillageScope("farmer");
               setShowAddVillageModal(true);
+            }}
+            onVillageUpdated={(updated) => {
+              setAssignedVillages((prev) =>
+                prev.map((v) => (v.id === updated.id ? updated : v))
+              );
+              setAllMpsrVillages((prev) =>
+                prev.map((v) => (v.id === updated.id ? updated : v))
+              );
+              handleShowToast({
+                kind: "saved",
+                gpsVerified:
+                  typeof updated.lat === "number" &&
+                  typeof updated.lng === "number",
+                distanceKm: null,
+                gpsReason: "",
+              });
             }}
           />
           </PageTransition>
@@ -705,6 +736,27 @@ function FieldAppContent({
           }
         />
       )}
+
+      <ProductComplaintModal
+        open={showComplaintModal}
+        companyId={company.id}
+        empId={employee.id}
+        lang={lang}
+        onClose={() => setShowComplaintModal(false)}
+        onPendingChanged={refreshPendingCount}
+      />
+
+      <ConsentOnboardingModal
+        open={localEmployee.consent_accepted_at === null}
+        lang={lang}
+        onAccepted={(acceptedAt, version) => {
+          setLocalEmployee((prev) => ({
+            ...prev,
+            consent_accepted_at: acceptedAt,
+            consent_version: version,
+          }));
+        }}
+      />
     </div>
   );
 }

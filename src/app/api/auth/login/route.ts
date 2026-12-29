@@ -2,12 +2,18 @@ import { NextResponse, type NextRequest } from "next/server";
 import { COMPANY_CODE, DEMO_COMPANY_ID, EMPLOYEE_COLUMNS } from "@/lib/constants";
 import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import {
+  DEVICE_ID_COOKIE_NAME,
+  DEVICE_ID_HEADER_NAME,
+  shouldEnforceSingleDeviceForCompany,
+} from "@/lib/deviceLockPolicy";
+import {
   clearSessionCookieOnResponse,
   extractEmployeeFromRpc,
   extractRpcErrorMessage,
   isSecureRequest,
   setSessionCookieOnResponse,
 } from "@/lib/serverAuth";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { isValidMobile, normalizeMobileInput } from "@/lib/routing";
 import { getSupabaseServerAuthClient } from "@/lib/supabaseAdmin";
 import type { Employee } from "@/types/database";
@@ -30,10 +36,13 @@ export async function POST(request: NextRequest) {
     );
     const cleanPassword =
       typeof body?.password === "string" ? body.password.trim() : "";
-    const deviceId =
+    const bodyDeviceId =
       typeof body?.deviceId === "string" && body.deviceId.trim().length > 0
         ? body.deviceId.trim()
         : "";
+    const headerDeviceId = request.headers.get(DEVICE_ID_HEADER_NAME)?.trim() ?? "";
+    const cookieDeviceId = request.cookies.get(DEVICE_ID_COOKIE_NAME)?.value?.trim() ?? "";
+    const deviceId = headerDeviceId || cookieDeviceId || bodyDeviceId;
     const deviceInfo =
       typeof body?.deviceInfo === "string" && body.deviceInfo.trim().length > 0
         ? body.deviceInfo.trim().slice(0, 120)
@@ -43,6 +52,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Please enter a valid 10-digit mobile number." },
         { status: 400 }
+      );
+    }
+
+    const rl = checkRateLimit({
+      scope: "auth:login",
+      ip: getClientIp(request),
+      identifier: cleanMobile,
+      limit: 10,
+      windowSec: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many login attempts. Please wait ${rl.retryAfterSec}s before trying again.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSec) },
+        }
       );
     }
 
@@ -172,8 +200,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Strict Single-Device Lock (feature-flagged, default OFF until production rollout)
-    if (isSingleDeviceLockEnabled() && deviceId) {
+    // Per-Company Single-Device Lock:
+    // Checks `companies.enforce_single_device` (default true for new companies)
+    // and honors local dev/demo override flag cleanly.
+    const enforceLock =
+      isSingleDeviceLockEnabled() &&
+      shouldEnforceSingleDeviceForCompany(companyData);
+    if (enforceLock && deviceId) {
+      const boundId = String(
+        fullEmployee.bound_device_id || fullEmployee.active_device_id || ""
+      ).trim();
+      if (boundId && boundId !== deviceId) {
+        return clearSessionCookieOnResponse(
+          NextResponse.json(
+            {
+              error: `This account is already bound to another device (${fullEmployee.active_device_info || "Another Device"}). Ask your Admin to reset your device lock.`,
+              code: "DEVICE_LOCKED",
+              deviceInfo: fullEmployee.active_device_info || "Another Device",
+            },
+            { status: 403 }
+          ),
+          secure
+        );
+      }
+
       const lockRes = await supabase.rpc("claim_employee_device_lock", {
         p_emp_id: fullEmployee.id,
         p_device_id: deviceId,
@@ -241,6 +291,7 @@ export async function POST(request: NextRequest) {
 
       fullEmployee = {
         ...fullEmployee,
+        bound_device_id: deviceId,
         active_device_id: deviceId,
         active_device_info: deviceInfo,
       };
@@ -252,6 +303,16 @@ export async function POST(request: NextRequest) {
       rpcWarning,
       active: true,
     });
+
+    if (deviceId) {
+      response.cookies.set(DEVICE_ID_COOKIE_NAME, deviceId, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+        secure,
+      });
+    }
 
     await setSessionCookieOnResponse(
       response,

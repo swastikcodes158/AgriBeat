@@ -223,7 +223,7 @@ export function VillageDataModal({
                       {stats.lgPct}%
                     </span>
                     <span className="mt-0.5 text-[9px] font-bold uppercase text-emerald-700">
-                      LG
+                      User
                     </span>
                   </div>
                 </div>
@@ -277,7 +277,7 @@ export function VillageDataModal({
               </section>
 
               {/* Key Village Metrics */}
-              <section className="grid grid-cols-3 gap-2">
+              <section className="grid grid-cols-2 gap-2">
                 <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-center">
                   <p className="truncate text-[10px] font-semibold text-slate-500">
                     {t(lang, "totalAgriLand")}
@@ -295,14 +295,6 @@ export function VillageDataModal({
                   </p>
                   <p className="mt-0.5 text-base font-extrabold text-slate-900">
                     {stats.kh26Total}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-center">
-                  <p className="truncate text-[10px] font-bold text-emerald-800">
-                    {t(lang, "kh27PlannedPkts")}
-                  </p>
-                  <p className="mt-0.5 text-base font-extrabold text-emerald-950">
-                    {stats.kh27Total}
                   </p>
                 </div>
               </section>
@@ -364,10 +356,7 @@ export function VillageDataModal({
                               {f.total_acres ?? 0} ac
                             </p>
                             <p className="text-slate-500">
-                              K26: <strong>{f.kh26_pkts ?? 0}</strong> • K27:{" "}
-                              <strong className="text-emerald-700">
-                                {f.kh27_planned_pkts ?? 0}
-                              </strong>
+                              K26: <strong>{f.kh26_pkts ?? 0}</strong>
                             </p>
                           </div>
                         </li>

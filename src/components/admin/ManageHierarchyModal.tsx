@@ -464,7 +464,7 @@ export function ManageHierarchyModal({
                     type="text"
                     value={designation}
                     onChange={(e) => setDesignation(e.target.value)}
-                    placeholder="e.g. MPSR Head, TBM, FA..."
+                    placeholder="e.g. Zonal Head, TBM, FA..."
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                   />
                   <datalist id="mh-designation-presets">

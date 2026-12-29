@@ -171,6 +171,7 @@ export async function fetchSalesOrders(): Promise<SalesOrdersPayload> {
 
 export async function createSalesOrder(input: {
   order_number?: string;
+  idempotency_key?: string;
   distributor_id?: string;
   distributor_name: string;
   distributor_mobile?: string;

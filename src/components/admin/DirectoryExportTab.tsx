@@ -8,16 +8,19 @@ import {
   Download,
   FileSpreadsheet,
   MapPin,
+  Pencil,
   Search,
   Sprout,
   Store,
 } from "lucide-react";
 import { getVillageTehsil } from "@/lib/fieldApi";
 import { formatDate, formatMobile } from "@/lib/routing";
+import { getVillagePotentialSummary } from "@/lib/villagePotentials";
 import {
   formatDistrictVillageLabel,
   sortVillagesByDistrictAndName,
 } from "@/lib/villageSort";
+import { EditVillageModal } from "@/components/EditVillageModal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/Skeleton";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
@@ -56,7 +59,9 @@ interface DirectoryExportTabProps {
   retailers: Retailer[];
   villages: VillageBeat[];
   loading: boolean;
+  showFarmers?: boolean;
   onOpenExcelExport?: () => void;
+  onVillageUpdated?: (updated: VillageBeat) => void;
 }
 
 export function DirectoryExportTab({
@@ -64,11 +69,21 @@ export function DirectoryExportTab({
   retailers,
   villages,
   loading,
+  showFarmers = true,
   onOpenExcelExport,
+  onVillageUpdated,
 }: DirectoryExportTabProps) {
-  const [mode, setMode] = useState<DirectoryMode>("farmers");
+  const [mode, setMode] = useState<DirectoryMode>(
+    showFarmers ? "farmers" : "retailers"
+  );
+  const safeMode: DirectoryMode =
+    !showFarmers && mode === "farmers" ? "retailers" : mode;
   const [searchQuery, setSearchQuery] = useState("");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [editingVillage, setEditingVillage] = useState<VillageBeat | null>(
+    null
+  );
 
   const villageById = useMemo(
     () => new Map(villages.map((v) => [v.id, v])),
@@ -133,9 +148,42 @@ export function DirectoryExportTab({
     setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
   }
 
-  function handleExportCsv() {
+  async function handleExportCsv() {
+    setExportError(null);
+    const rowCount =
+      safeMode === "farmers"
+        ? filteredFarmers.length
+        : safeMode === "retailers"
+          ? filteredRetailers.length
+          : filteredVillages.length;
+    try {
+      const checkRes = await fetch("/api/audit/export", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format: "csv",
+          scope: searchQuery.trim() ? "filtered" : "all",
+          entity_type: safeMode,
+          row_count: rowCount,
+        }),
+      });
+      if (!checkRes.ok) {
+        const errData = (await checkRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setExportError(
+          errData?.error || "Bulk CSV export is not permitted for your role."
+        );
+        return;
+      }
+    } catch {
+      setExportError("Could not verify export permissions. Please retry.");
+      return;
+    }
+
     const dateStamp = new Date().toISOString().slice(0, 10);
-    if (mode === "farmers") {
+    if (safeMode === "farmers") {
       downloadCsvFile(
         `agribeat_farmers_campaign_${dateStamp}.csv`,
         [
@@ -147,7 +195,6 @@ export function DirectoryExportTab({
           "Total Agri Land (Acres)",
           "User Status",
           "KH26 Pkts",
-          "KH27 Planned Pkts",
           "Total Activities",
           "Last Visited At",
         ],
@@ -162,13 +209,12 @@ export function DirectoryExportTab({
             f.total_acres ?? 0,
             f.user_status ?? "",
             f.kh26_pkts ?? 0,
-            f.kh27_planned_pkts ?? 0,
             Number(f.survey_count ?? 0),
             f.last_visited_at ? formatDate(f.last_visited_at) : "",
           ];
         })
       );
-    } else if (mode === "retailers") {
+    } else if (safeMode === "retailers") {
       downloadCsvFile(
         `agribeat_retailers_campaign_${dateStamp}.csv`,
         [
@@ -178,7 +224,7 @@ export function DirectoryExportTab({
           "Village",
           "Tehsil",
           "District",
-          "KH27 Sales Plan",
+          "Sales Plan",
           "Total Activities",
           "Last Visited At",
         ],
@@ -247,23 +293,25 @@ export function DirectoryExportTab({
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setMode("farmers")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  mode === "farmers"
-                    ? "bg-emerald-700 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Sprout className="h-3.5 w-3.5" />
-                <span>Farmers ({farmers.length})</span>
-              </button>
+              {showFarmers && (
+                <button
+                  type="button"
+                  onClick={() => setMode("farmers")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    safeMode === "farmers"
+                      ? "bg-emerald-700 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Sprout className="h-3.5 w-3.5" />
+                  <span>Farmers ({farmers.length})</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setMode("retailers")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  mode === "retailers"
+                  safeMode === "retailers"
                     ? "bg-emerald-700 text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
@@ -275,7 +323,7 @@ export function DirectoryExportTab({
                 type="button"
                 onClick={() => setMode("villages")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  mode === "villages"
+                  safeMode === "villages"
                     ? "bg-emerald-700 text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
@@ -291,7 +339,7 @@ export function DirectoryExportTab({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`Search ${mode}, mobile, village...`}
+                placeholder={`Search ${safeMode}, mobile, village...`}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:bg-white"
               />
             </div>
@@ -310,7 +358,7 @@ export function DirectoryExportTab({
             )}
             <button
               type="button"
-              onClick={handleExportCsv}
+              onClick={() => void handleExportCsv()}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900 shadow-xs transition hover:bg-emerald-100"
             >
               <Download className="h-4 w-4" />
@@ -318,12 +366,17 @@ export function DirectoryExportTab({
             </button>
           </div>
         </div>
+        {exportError && (
+          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+            {exportError}
+          </div>
+        )}
       </section>
 
       {/* Directory Table */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          {mode === "farmers" ? (
+          {safeMode === "farmers" ? (
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -331,7 +384,7 @@ export function DirectoryExportTab({
                   <th className="px-3 py-3">Village / Tehsil / District</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3 text-right">Total Agri Land</th>
-                  <th className="px-3 py-3 text-right">KH26 / KH27 Pkts</th>
+                  <th className="px-3 py-3 text-right">KH26 Pkts</th>
                   <th className="px-4 py-3 text-right">
                     <button
                       type="button"
@@ -411,10 +464,7 @@ export function DirectoryExportTab({
                           {f.total_acres ?? 0} ac
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                          {f.kh26_pkts ?? 0} /{" "}
-                          <strong className="text-emerald-800">
-                            {f.kh27_planned_pkts ?? 0}
-                          </strong>
+                          {f.kh26_pkts ?? 0}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-indigo-900 ring-1 ring-indigo-200/70">
@@ -432,14 +482,14 @@ export function DirectoryExportTab({
                 )}
               </tbody>
             </table>
-          ) : mode === "retailers" ? (
+          ) : safeMode === "retailers" ? (
             <table className="w-full min-w-[740px] text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Retailer Firm</th>
                   <th className="px-3 py-3">Place</th>
                   <th className="px-3 py-3">Village / Tehsil / District</th>
-                  <th className="px-3 py-3">KH27 Sales Plan</th>
+                  <th className="px-3 py-3">Sales Plan</th>
                   <th className="px-4 py-3 text-right">
                     <button
                       type="button"
@@ -530,21 +580,23 @@ export function DirectoryExportTab({
               </tbody>
             </table>
           ) : (
-            <table className="w-full min-w-[760px] text-left text-xs">
+            <table className="w-full min-w-[880px] text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">District - Village</th>
-                  <th className="px-3 py-3">District</th>
                   <th className="px-3 py-3">Tehsil</th>
-                  <th className="px-3 py-3 text-right">Rabi Potential (KG)</th>
-                  <th className="px-3 py-3 text-right">Kharif Potential (KG)</th>
-                  <th className="px-4 py-3 text-right">Total Potential (KG)</th>
+                  <th className="px-3 py-3 text-right">Corn (kg)</th>
+                  <th className="px-3 py-3 text-right">Bajra (kg)</th>
+                  <th className="px-3 py-3 text-right">Others (kg)</th>
+                  <th className="px-3 py-3 text-right">Total (kg)</th>
+                  <th className="px-3 py-3">GPS</th>
+                  <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredVillages.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-4">
+                    <td colSpan={8} className="p-4">
                       <EmptyState
                         compact
                         icon={<MapPin className="h-5 w-5" />}
@@ -566,28 +618,56 @@ export function DirectoryExportTab({
                   </tr>
                 ) : (
                   filteredVillages.map((v) => {
-                    const rabi = Number(v.rabi_corn_potential_kg ?? 0);
-                    const kharif = Number(v.kharif_corn_potential_kg ?? 0);
-                    const total = rabi + kharif;
+                    const summary = getVillagePotentialSummary(v);
+                    const hasGps =
+                      typeof v.lat === "number" && typeof v.lng === "number";
                     return (
                       <tr key={v.id} className="hover:bg-emerald-50/35">
                         <td className="px-4 py-3 font-bold text-slate-900">
                           {formatDistrictVillageLabel(v)}
-                        </td>
-                        <td className="px-3 py-3 text-slate-700">
-                          {v.district || "—"}
+                          {summary.isLegacyOnly && (
+                            <p className="text-[10px] font-medium text-amber-700">
+                              Legacy Rabi: {summary.legacyRabiKg} kg • Kharif:{" "}
+                              {summary.legacyKharifKg} kg
+                            </p>
+                          )}
+                          {summary.custom.length > 0 && (
+                            <p className="text-[10px] font-medium text-emerald-700">
+                              {summary.custom
+                                .map((c) => `${c.label}: ${c.kg} kg`)
+                                .join(" • ")}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           {getVillageTehsil(v) || "—"}
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-amber-800 font-semibold">
-                          {rabi.toLocaleString("en-IN")}
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-emerald-800">
+                          {summary.cornKg.toLocaleString("en-IN")}
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-emerald-800 font-semibold">
-                          {kharif.toLocaleString("en-IN")}
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-amber-800">
+                          {summary.bajraKg.toLocaleString("en-IN")}
                         </td>
-                        <td className="px-4 py-3 text-right font-extrabold tabular-nums text-slate-900">
-                          {total.toLocaleString("en-IN")} kg
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-700">
+                          {summary.othersKg.toLocaleString("en-IN")}
+                        </td>
+                        <td className="px-3 py-3 text-right font-extrabold tabular-nums text-slate-900">
+                          {summary.totalKg.toLocaleString("en-IN")} kg
+                        </td>
+                        <td className="px-3 py-3 font-mono text-[10px] text-slate-600">
+                          {hasGps
+                            ? `${Number(v.lat).toFixed(4)}, ${Number(v.lng).toFixed(4)}`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setEditingVillage(v)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Edit</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -598,6 +678,17 @@ export function DirectoryExportTab({
           )}
         </div>
       </section>
+
+      {editingVillage && (
+        <EditVillageModal
+          village={editingVillage}
+          onClose={() => setEditingVillage(null)}
+          onSaved={(updated) => {
+            setEditingVillage(null);
+            onVillageUpdated?.(updated);
+          }}
+        />
+      )}
     </div>
   );
 }

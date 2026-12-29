@@ -29,6 +29,9 @@ import {
 import { CheckmarkDraw } from "@/components/ui/CheckmarkDraw";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CardSkeleton, SyncProgressBar } from "@/components/ui/Skeleton";
+import { generateIdempotencyKey } from "@/lib/idempotency";
+import { isLikelyNetworkError } from "@/lib/offlineCache";
+import { idbEnqueueSubmission } from "@/lib/offlineDb";
 import {
   blockNegativeKeyDown,
   clampNonNegativeNumber,
@@ -87,6 +90,7 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
 
   // Create form state (strictly restricted to assigned distributor & active product dropdowns)
   const [orderNumber, setOrderNumber] = useState(generateSalesOrderNumber);
+  const [idempotencyKey, setIdempotencyKey] = useState(generateIdempotencyKey);
   const [selectedDistributorId, setSelectedDistributorId] = useState("");
   const [distributorName, setDistributorName] = useState("");
   const [distributorMobile, setDistributorMobile] = useState("");
@@ -289,19 +293,54 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
       };
     });
 
+    const orderPayload = {
+      order_number: orderNumber,
+      idempotency_key: idempotencyKey,
+      distributor_id: selectedDistributorId,
+      distributor_name: distributorName.trim(),
+      distributor_mobile: distributorMobile.trim() || undefined,
+      territory: territory.trim() || undefined,
+      stock_point_name: stockPointName.trim(),
+      stock_point_contact: stockPointContact.trim() || undefined,
+      items: payloadItems,
+      remarks: remarks.trim() || undefined,
+    };
+
+    const enqueueOrderOffline = async () => {
+      await idbEnqueueSubmission({
+        id: idempotencyKey,
+        idempotencyKey,
+        kind: "sales_order",
+        companyId: company.id,
+        empId: employee.id,
+        createdAt: new Date().toISOString(),
+        payload: orderPayload,
+        attempts: 0,
+      });
+      setNotice(
+        isHi
+          ? `ऑर्डर ${orderNumber} ऑफ़लाइन सहेजा गया — इंटरनेट आने पर ऑटो-सिंक होगा।`
+          : `Order ${orderNumber} saved offline — will auto-sync in FIFO order when online.`
+      );
+      setOrderNumber(generateSalesOrderNumber());
+      setIdempotencyKey(generateIdempotencyKey());
+      setSelectedDistributorId("");
+      setDistributorName("");
+      setDistributorMobile("");
+      setStockPointName("");
+      setStockPointContact("");
+      setItems([emptyLineDraft()]);
+      setRemarks("");
+    };
+
     setSubmitting(true);
     try {
-      const created = await createSalesOrder({
-        order_number: orderNumber,
-        distributor_id: selectedDistributorId,
-        distributor_name: distributorName.trim(),
-        distributor_mobile: distributorMobile.trim() || undefined,
-        territory: territory.trim() || undefined,
-        stock_point_name: stockPointName.trim(),
-        stock_point_contact: stockPointContact.trim() || undefined,
-        items: payloadItems,
-        remarks: remarks.trim() || undefined,
-      });
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueueOrderOffline();
+        return;
+      }
+
+      const created = await createSalesOrder(orderPayload);
 
       setPlacedOrder(created);
       setNotice(
@@ -310,6 +349,7 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
           : `Order ${created.order_number} submitted for Admin approval.`
       );
       setOrderNumber(generateSalesOrderNumber());
+      setIdempotencyKey(generateIdempotencyKey());
       setSelectedDistributorId("");
       setDistributorName("");
       setDistributorMobile("");
@@ -319,6 +359,10 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
       setRemarks("");
       await loadData();
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await enqueueOrderOffline();
+        return;
+      }
       setError(
         err instanceof Error ? err.message : "Failed to submit sales order."
       );

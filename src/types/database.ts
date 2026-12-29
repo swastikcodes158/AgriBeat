@@ -35,6 +35,9 @@ export type Company = {
   id: string;
   code: string;
   name?: string | null;
+  enforce_single_device?: boolean | null;
+  gps_max_radius_meters?: number | null;
+  gps_max_accuracy_meters?: number | null;
   [key: string]: unknown;
 };
 
@@ -71,9 +74,42 @@ export type Employee = {
   active_device_id?: string | null;
   active_device_info?: string | null;
   device_locked_at?: string | null;
+  bound_device_id?: string | null;
+  device_reset_at?: string | null;
+  device_reset_by?: string | null;
+  last_odometer_reading?: number | null;
+  last_odometer_at?: string | null;
+  total_logged_km?: number | null;
+  consent_accepted_at?: string | null;
+  consent_version?: string | null;
+  session_revoked_at?: string | null;
+  is_active?: boolean | null;
+  can_export_bulk?: boolean | null;
+};
+
+export type AuditLog = {
+  id: string;
+  company_id: string;
+  actor_employee_id: string | null;
+  actor_name?: string | null;
+  actor_role?: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  before_json: Json | null;
+  after_json: Json | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
 };
 
 export type VillageScope = "farmer" | "retailer";
+
+export type CustomPotentialEntry = {
+  key: string;
+  label: string;
+  kg: number;
+};
 
 export type VillageBeat = {
   id: string;
@@ -83,8 +119,14 @@ export type VillageBeat = {
   taluka: string;
   tehsil?: string | null;
   village_name: string;
+  corn_potential_kg?: number | null;
+  bajra_potential_kg?: number | null;
+  others_potential_kg?: number | null;
+  custom_potentials?: CustomPotentialEntry[] | null;
   rabi_corn_potential_kg?: number | null;
   kharif_corn_potential_kg?: number | null;
+  rabi_potential_kg?: number | null;
+  kharif_potential_kg?: number | null;
   lat: number | null;
   lng: number | null;
   center_lat?: number | null;
@@ -170,9 +212,74 @@ export type Activity = {
   gps_lat: number | null;
   gps_lng: number | null;
   gps_verified: boolean | null;
+  gps_accuracy_meters?: number | null;
+  gps_distance_meters?: number | null;
+  gps_status?: "verified" | "out_of_range" | "low_accuracy" | "unverified" | "unavailable" | null;
+  photo_urls?: string[] | null;
+  idempotency_key?: string | null;
   point_awarded: number | null;
   activity_date: string;
   created_at?: string | null;
+};
+
+export type TravelLog = {
+  id: string;
+  company_id: string;
+  emp_id: string;
+  employee_id?: string | null;
+  log_date: string;
+  start_odometer: number;
+  start_photo_url: string | null;
+  started_at: string;
+  start_idempotency_key: string | null;
+  end_odometer: number | null;
+  end_photo_url: string | null;
+  end_lat?: number | null;
+  end_lng?: number | null;
+  check_out_at?: string | null;
+  ended_at: string | null;
+  end_idempotency_key: string | null;
+  distance_km: number | null;
+  status: "open" | "closed" | string;
+  checkout_applied: boolean;
+  employee_name?: string | null;
+  employee_role?: string | null;
+  created_at?: string;
+};
+
+export type ComplaintSubdivision =
+  | "germination"
+  | "vigour"
+  | "physical_purity"
+  | "crop_performance"
+  | "other";
+
+export type ProductComplaint = {
+  id: string;
+  company_id: string;
+  emp_id: string;
+  employee_id?: string | null;
+  subdivision: ComplaintSubdivision | string;
+  complaint_category?: ComplaintSubdivision | string | null;
+  complaint_subdivision?: ComplaintSubdivision | string | null;
+  other_reason: string | null;
+  product_id: string | null;
+  product_name: string;
+  batch_number: string;
+  farmer_id: string | null;
+  farmer_name: string | null;
+  distributor_id: string | null;
+  distributor_name: string | null;
+  remarks: string | null;
+  photo_urls: string[];
+  status: "open" | "in_review" | "resolved" | "rejected" | string;
+  admin_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  idempotency_key: string | null;
+  employee_name?: string | null;
+  employee_role?: string | null;
+  created_at?: string;
 };
 
 export type SalesOrderStatus =
@@ -234,6 +341,7 @@ export type SalesOrder = {
   id: string;
   company_id: string;
   order_number: string;
+  idempotency_key?: string | null;
   distributor_id?: string | null;
   distributor_name: string;
   distributor_mobile: string | null;
@@ -352,6 +460,12 @@ export type Database = {
         Update: Partial<Activity>;
         Relationships: [];
       };
+      audit_logs: {
+        Row: AuditLog;
+        Insert: Partial<AuditLog>;
+        Update: Partial<AuditLog>;
+        Relationships: [];
+      };
       sales_orders: {
         Row: SalesOrder;
         Insert: Partial<SalesOrder>;
@@ -380,6 +494,18 @@ export type Database = {
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      travel_logs: {
+        Row: TravelLog;
+        Insert: Partial<TravelLog>;
+        Update: Partial<TravelLog>;
+        Relationships: [];
+      };
+      product_complaints: {
+        Row: ProductComplaint;
+        Insert: Partial<ProductComplaint>;
+        Update: Partial<ProductComplaint>;
         Relationships: [];
       };
       distributors: {

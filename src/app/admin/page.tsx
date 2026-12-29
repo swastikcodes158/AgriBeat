@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertOctagon,
+  Award,
   BarChart3,
   Building2,
   CheckCircle2,
   ChevronDown,
   Database,
   FileSpreadsheet,
+  Gauge,
   GitBranch,
   Info,
   KeyRound,
@@ -20,6 +23,7 @@ import {
   Package,
   Pencil,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   Smartphone,
@@ -28,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
+import { ConsentOnboardingModal } from "@/components/ConsentOnboardingModal";
 import { EditNameModal } from "@/components/EditNameModal";
 import { PasswordModal } from "@/components/PasswordModal";
 import { RealNamePromptBanner } from "@/components/RealNamePromptBanner";
@@ -38,17 +43,21 @@ import { useScrollPreservation } from "@/hooks/useScrollPreservation";
 import { shouldPromptForRealName } from "@/lib/profileName";
 import { AdminFilterBar } from "@/components/admin/AdminFilterBar";
 import { AnalyticsOverviewTab } from "@/components/admin/AnalyticsOverviewTab";
+import { AuditLogsAdminTab } from "@/components/admin/AuditLogsAdminTab";
 import { CreatePositionModal } from "@/components/admin/CreatePositionModal";
 import { DirectoryExportTab } from "@/components/admin/DirectoryExportTab";
 import { DistributorsAdminTab } from "@/components/admin/DistributorsAdminTab";
 import { EmployeeAccessTab } from "@/components/admin/EmployeeAccessTab";
+import { EmployeePerformanceTab } from "@/components/admin/EmployeePerformanceTab";
 import { ExcelExportModal } from "@/components/admin/ExcelExportModal";
 import { FormBuilderTab } from "@/components/admin/FormBuilderTab";
 import { ManageHierarchyModal } from "@/components/admin/ManageHierarchyModal";
+import { ProductComplaintsAdminTab } from "@/components/admin/ProductComplaintsAdminTab";
 import { ProductsAdminTab } from "@/components/admin/ProductsAdminTab";
 import { SalesOrdersAdminTab } from "@/components/admin/SalesOrdersAdminTab";
 import { TeamHierarchyTab } from "@/components/admin/TeamHierarchyTab";
 import { TerminateEmployeeModal } from "@/components/admin/TerminateEmployeeModal";
+import { TravelLogsAdminTab } from "@/components/admin/TravelLogsAdminTab";
 import { fetchAdminDataset, type AdminDataset } from "@/lib/adminApi";
 import {
   computeAdminAnalytics,
@@ -64,10 +73,14 @@ type AdminTab =
   | "sales_orders"
   | "distributors"
   | "products"
+  | "complaints"
+  | "travel_logs"
+  | "employee_performance"
   | "directory"
   | "access"
   | "hierarchy"
-  | "form_builder";
+  | "form_builder"
+  | "audit_logs";
 
 function AdminDashboardContent({
   employee,
@@ -127,13 +140,14 @@ function AdminDashboardContent({
   const currentPositionLabel =
     dataset?.permissions?.currentPositionName || employee.designation;
 
-  // Guard: Team Hierarchy, Distributors & Products are strictly Admin-only (canEditHierarchy);
+  // Guard: Team Hierarchy, Distributors, Products & Audit Logs are strictly Admin-only (canEditHierarchy);
   // Form Builder is available to every user with Admin Dashboard access.
   const safeActiveTab: AdminTab =
     !canEditHierarchy &&
     (activeTab === "hierarchy" ||
       activeTab === "distributors" ||
-      activeTab === "products")
+      activeTab === "products" ||
+      activeTab === "audit_logs")
       ? "analytics"
       : activeTab;
 
@@ -149,10 +163,14 @@ function AdminDashboardContent({
   >({});
   const moreTabIds = useMemo<AdminTab[]>(
     () => [
+      "employee_performance",
+      "complaints",
+      "travel_logs",
       "directory",
       "access",
       ...(canEditHierarchy ? (["hierarchy"] as AdminTab[]) : []),
       "form_builder",
+      ...(canEditHierarchy ? (["audit_logs"] as AdminTab[]) : []),
     ],
     [canEditHierarchy]
   );
@@ -204,7 +222,7 @@ function AdminDashboardContent({
         setLoadError(
           err instanceof Error
             ? err.message
-            : "Failed to load MPSR dashboard data."
+            : "Failed to load regional dashboard data."
         );
       } finally {
         setLoading(false);
@@ -438,20 +456,58 @@ function AdminDashboardContent({
               triggerContent={
                 <>
                   <span>
-                    {safeActiveTab === "directory"
-                      ? "Directory & Export"
-                      : safeActiveTab === "access"
-                        ? "Employee Access"
-                        : safeActiveTab === "hierarchy"
-                          ? "Team Hierarchy"
-                          : safeActiveTab === "form_builder"
-                            ? "Form Builder"
-                            : "More"}
+                    {safeActiveTab === "employee_performance"
+                      ? "Employee Performance"
+                      : safeActiveTab === "complaints"
+                        ? "Product Complaints"
+                        : safeActiveTab === "travel_logs"
+                          ? "Team Travel Logs"
+                          : safeActiveTab === "directory"
+                            ? "Directory & Export"
+                            : safeActiveTab === "access"
+                              ? "Employee Access"
+                              : safeActiveTab === "hierarchy"
+                                ? "Team Hierarchy"
+                                : safeActiveTab === "form_builder"
+                                  ? "Form Builder"
+                                  : safeActiveTab === "audit_logs"
+                                    ? "Audit Logs"
+                                    : "More"}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5" />
                 </>
               }
               items={[
+                {
+                  id: "employee_performance",
+                  label: "Employee Performance",
+                  icon: <Award className="h-4 w-4 text-emerald-700" />,
+                  active: safeActiveTab === "employee_performance",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("employee_performance");
+                  },
+                },
+                {
+                  id: "complaints",
+                  label: "Product Complaints",
+                  icon: <AlertOctagon className="h-4 w-4 text-rose-700" />,
+                  active: safeActiveTab === "complaints",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("complaints");
+                  },
+                },
+                {
+                  id: "travel_logs",
+                  label: "Team Travel Logs",
+                  icon: <Gauge className="h-4 w-4 text-emerald-700" />,
+                  active: safeActiveTab === "travel_logs",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("travel_logs");
+                  },
+                },
                 {
                   id: "directory",
                   label: "Directory & Export",
@@ -496,6 +552,20 @@ function AdminDashboardContent({
                     setActiveTab("form_builder");
                   },
                 },
+                ...(canEditHierarchy
+                  ? [
+                      {
+                        id: "audit_logs",
+                        label: "Audit Logs",
+                        icon: <ShieldAlert className="h-4 w-4 text-slate-700" />,
+                        active: safeActiveTab === "audit_logs",
+                        onSelect: () => {
+                          saveAdminScroll();
+                          setActiveTab("audit_logs");
+                        },
+                      },
+                    ]
+                  : []),
               ]}
             />
           </nav>
@@ -661,13 +731,32 @@ function AdminDashboardContent({
           <DistributorsAdminTab employees={scopedEmployees} />
         ) : safeActiveTab === "products" && canEditHierarchy ? (
           <ProductsAdminTab />
+        ) : safeActiveTab === "employee_performance" ? (
+          <EmployeePerformanceTab
+            employees={scopedEmployees}
+            allEmployees={dataset?.employees ?? []}
+            villages={scopedVillages}
+            activities={scopedActivities}
+            loading={loading}
+          />
+        ) : safeActiveTab === "complaints" ? (
+          <ProductComplaintsAdminTab
+            canReview={canEditHierarchy || isCompanyRootAdmin}
+          />
+        ) : safeActiveTab === "travel_logs" ? (
+          <TravelLogsAdminTab />
         ) : safeActiveTab === "directory" ? (
           <DirectoryExportTab
             farmers={scopedFarmers}
             retailers={scopedRetailers}
             villages={scopedVillages}
             loading={loading}
+            showFarmers={canEditHierarchy || isCompanyRootAdmin}
             onOpenExcelExport={() => setShowExcelModal(true)}
+            onVillageUpdated={(updated) => {
+              setBannerNotice(`Updated village "${updated.village_name}".`);
+              void loadData(true);
+            }}
           />
         ) : safeActiveTab === "access" ? (
           <EmployeeAccessTab
@@ -720,6 +809,8 @@ function AdminDashboardContent({
             initialFields={dataset?.formFields}
             initialHasSegmentColumn={dataset?.hasFormSegmentColumn ?? true}
           />
+        ) : safeActiveTab === "audit_logs" && canEditHierarchy ? (
+          <AuditLogsAdminTab />
         ) : null}
         </PageTransition>
       </main>
@@ -808,6 +899,17 @@ function AdminDashboardContent({
           onClose={() => setShowExcelModal(false)}
         />
       )}
+
+      <ConsentOnboardingModal
+        open={localEmployee.consent_accepted_at === null}
+        onAccepted={(acceptedAt, version) => {
+          setLocalEmployee((prev) => ({
+            ...prev,
+            consent_accepted_at: acceptedAt,
+            consent_version: version,
+          }));
+        }}
+      />
       </div>
     </>
   );

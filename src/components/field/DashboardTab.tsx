@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertOctagon,
   ChevronRight,
   FlaskConical,
   MapPin,
   MapPinOff,
-  Package,
   Plus,
   Sprout,
   Store,
@@ -38,6 +38,7 @@ interface DashboardTabProps {
   onStartNewSurvey: () => void;
   onStartSurveyInVillage: (villageId: string) => void;
   onOpenDrilldown: (category: DrilldownCategory) => void;
+  onOpenComplaint?: () => void;
 }
 
 export function DashboardTab({
@@ -52,6 +53,7 @@ export function DashboardTab({
   onStartNewSurvey,
   onStartSurveyInVillage,
   onOpenDrilldown,
+  onOpenComplaint,
 }: DashboardTabProps) {
   const [metrics, setMetrics] = useState<EmployeeDashboardMetrics | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
@@ -111,15 +113,32 @@ export function DashboardTab({
 
   return (
     <div className="space-y-3.5 pb-6">
-      {/* Primary CTA Button */}
-      <button
-        type="button"
-        onClick={onStartNewSurvey}
-        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-800 via-emerald-700 to-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-900/20 transition hover:from-emerald-900 hover:to-emerald-700 active:scale-[0.98]"
-      >
-        <Plus className="h-5 w-5" strokeWidth={2.8} />
-        <span>{t(lang, "dashStartCta")}</span>
-      </button>
+      {/* Primary CTA Row */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={onStartNewSurvey}
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-800 via-emerald-700 to-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-900/20 transition hover:from-emerald-900 hover:to-emerald-700 active:scale-[0.98]"
+        >
+          <Plus className="h-5 w-5" strokeWidth={2.8} />
+          <span>{t(lang, "dashStartCta")}</span>
+        </button>
+
+        {onOpenComplaint && (
+          <button
+            type="button"
+            onClick={onOpenComplaint}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-2 text-xs font-extrabold text-rose-900 transition hover:bg-rose-100 active:scale-[0.99]"
+          >
+            <AlertOctagon className="h-4 w-4 shrink-0 text-rose-700" />
+            <span>
+              {lang === "hi"
+                ? "उत्पाद शिकायत दर्ज करें (Product Complaint)"
+                : "Report Product Complaint"}
+            </span>
+          </button>
+        )}
+      </div>
 
       {/* Upgraded 2x3 Activity Breakdown KPI Grid */}
       <section className="grid grid-cols-2 gap-2.5">
@@ -289,21 +308,6 @@ export function DashboardTab({
           </div>
         </article>
       </section>
-
-      {/* Compact KH27 Planned Packets Summary Strip */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 shadow-2xs">
-        <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-950">
-          <Package className="h-4 w-4 text-emerald-700" />
-          {t(lang, "dashKh27PlannedSub")}
-        </span>
-        <span className="text-base font-extrabold tabular-nums text-emerald-900">
-          {loadingMetrics && !metrics ? (
-            "…"
-          ) : (
-            <OdometerNumber value={metrics?.kh27PlannedPktsTotal ?? 0} />
-          )}
-        </span>
-      </div>
 
       {/* Assigned Villages Quick-Cards (Alphabetical, no day separators) */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">

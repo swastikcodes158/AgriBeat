@@ -549,7 +549,7 @@ export function EmployeeAccessTab({
                   rows={3}
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
-                  placeholder="e.g. Incorrect mobile number, duplicate registration, or not part of MPSR team..."
+                  placeholder="e.g. Incorrect mobile number, duplicate registration, or not part of this team..."
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
                 />
               </div>

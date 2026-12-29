@@ -15,7 +15,7 @@ export function EnvConfigBanner() {
             Update <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">.env.local</code>{" "}
             with your real <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_URL</code>{" "}
             and <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>,
-            then restart the dev server to load live MPSR employees.
+            then restart the dev server to load live employees.
           </p>
         </div>
       </div>

@@ -150,8 +150,53 @@ export async function verifyLiveEmployeeFromToken(
           ? emp.designation.trim()
           : parsed.designation,
       access_status: "active",
+      iat: parsed.iat,
       exp: parsed.exp,
     };
+
+    // Forced Session Revocation check (`session_revoked_at` & `is_active`)
+    try {
+      const adminClient = getSupabaseAdminClient();
+      const { data: revRow, error: revErr } = await adminClient
+        .from("employees")
+        .select("is_active, session_revoked_at")
+        .eq("id", verifiedSession.id)
+        .eq("company_id", verifiedSession.company_id)
+        .maybeSingle();
+
+      if (!revErr && revRow) {
+        const rec = revRow as {
+          is_active?: boolean | null;
+          session_revoked_at?: string | null;
+        };
+        if (rec.is_active === false) {
+          return {
+            ok: false,
+            status: 401,
+            reason: "Unauthorized: Account has been deactivated.",
+          };
+        }
+        if (rec.session_revoked_at) {
+          const revokedSec = Math.floor(
+            new Date(rec.session_revoked_at).getTime() / 1000
+          );
+          const issuedSec =
+            typeof parsed.iat === "number"
+              ? parsed.iat
+              : parsed.exp - SESSION_MAX_AGE_SECONDS;
+          if (!Number.isNaN(revokedSec) && issuedSec < revokedSec) {
+            return {
+              ok: false,
+              status: 401,
+              reason:
+                "Unauthorized: Session was revoked. Please sign in again.",
+            };
+          }
+        }
+      }
+    } catch {
+      // Gracefully skip if Step 2 columns are not yet migrated
+    }
 
     return { ok: true, session: verifiedSession, employee: emp };
   } catch {
@@ -182,6 +227,74 @@ export async function requireVerifiedSession(
     };
   }
   return result;
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolves the authenticated user's verified `public.employees.id` UUID scoped
+ * strictly to `company_id`. Supports `employee_id`, `id`, `user_id`, or
+ * `mobile`/`phone` lookups so inserts into `travel_logs` / `product_complaints`
+ * can never send a null `employee_id`.
+ */
+export async function resolveAuthenticatedEmployeeId(
+  session: SessionCookiePayload,
+  employee?: Partial<Employee> | null
+): Promise<string | null> {
+  const companyId = String(session.company_id ?? "").trim();
+  if (!companyId || !UUID_RE.test(companyId)) return null;
+
+  const rawSession = session as unknown as Record<string, unknown>;
+  const rawEmp = (employee ?? {}) as unknown as Record<string, unknown>;
+
+  const candidateIds = [
+    rawSession.employee_id,
+    rawEmp.employee_id,
+    rawEmp.id,
+    rawSession.id,
+    rawSession.user_id,
+    rawEmp.user_id,
+  ]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .filter((v) => v.length > 0 && UUID_RE.test(v));
+
+  const candidatePhones = [
+    rawEmp.mobile,
+    rawEmp.phone,
+    rawSession.mobile,
+    rawSession.phone,
+  ]
+    .map((v) => (typeof v === "string" ? v.replace(/\D/g, "").slice(-10) : ""))
+    .filter((v) => v.length === 10);
+
+  const supabase = getSupabaseAdminClient();
+
+  for (const cid of candidateIds) {
+    const { data, error } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("company_id", companyId)
+      .eq("id", cid)
+      .maybeSingle();
+    if (!error && data?.id && UUID_RE.test(String(data.id))) {
+      return String(data.id);
+    }
+  }
+
+  for (const phone of candidatePhones) {
+    const { data, error } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("company_id", companyId)
+      .eq("mobile", phone)
+      .maybeSingle();
+    if (!error && data?.id && UUID_RE.test(String(data.id))) {
+      return String(data.id);
+    }
+  }
+
+  return null;
 }
 
 export interface ServerHierarchyPermissions {
@@ -321,7 +434,7 @@ export async function requireAdminSession(
         response: NextResponse.json(
           {
             error:
-              "Forbidden: Only Business Head, South-West Business Head, and MPSR Heads (can_edit_hierarchy) may perform this action.",
+              "Forbidden: Only Business Head, Regional Business Head, and Zonal Heads (can_edit_hierarchy) may perform this action.",
           },
           { status: 403 }
         ),

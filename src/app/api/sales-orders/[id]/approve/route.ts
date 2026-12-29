@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { writeAuditLog } from "@/lib/auditLog";
 import { enqueueBackgroundJob } from "@/lib/jobQueue";
 import { buildStockPointShareText } from "@/lib/salesOrdersApi";
 import { requireAdminSession } from "@/lib/serverAuth";
@@ -95,6 +96,16 @@ export async function POST(
     }
 
     const orderObj = updatedOrder as SalesOrder;
+    await writeAuditLog({
+      companyId,
+      actorEmployeeId: auth.session.id,
+      action: "sales_order.approved",
+      entityType: "sales_order",
+      entityId: orderObj.id,
+      beforeJson: { status: (existingOrder as SalesOrder).status },
+      afterJson: { status: orderObj.status, total_packets: orderObj.total_packets },
+      request,
+    });
     const shareText = buildStockPointShareText(orderObj, companyName);
 
     // Optional non-blocking notification fan-out via job queue

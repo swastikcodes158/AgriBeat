@@ -252,7 +252,7 @@ export function SelfRegisterForm({
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-        New registrations are created in <strong>MPSR</strong> with{" "}
+        New registrations are created in your <strong>regional workspace</strong> with{" "}
         <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] text-amber-900">
           access_status = &apos;pending&apos;
         </code>{" "}
@@ -279,7 +279,7 @@ export function SelfRegisterForm({
         ) : (
           <>
             <UserPlus className="h-4 w-4" />
-            <span>Request MPSR Access</span>
+            <span>Request Field Access</span>
           </>
         )}
       </button>

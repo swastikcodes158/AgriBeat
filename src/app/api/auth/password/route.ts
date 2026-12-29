@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { isZonalHeadDesignation } from "@/lib/routing";
 import { requireVerifiedSession } from "@/lib/serverAuth";
 import { getSupabaseServerAuthClient } from "@/lib/supabaseAdmin";
@@ -14,6 +15,25 @@ const MIN_PASSWORD_LENGTH = 8;
 export async function POST(request: NextRequest) {
   const auth = await requireVerifiedSession(request);
   if (!auth.ok) return auth.response;
+
+  const rl = checkRateLimit({
+    scope: "auth:password",
+    ip: getClientIp(request),
+    identifier: auth.session.id,
+    limit: 8,
+    windowSec: 60,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many password attempts. Please wait ${rl.retryAfterSec}s and try again.`,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSec) },
+      }
+    );
+  }
 
   try {
     const body = (await request.json().catch(() => null)) as {

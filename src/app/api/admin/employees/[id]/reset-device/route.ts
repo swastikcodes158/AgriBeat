@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDownlineEmployeeIds } from "@/lib/adminAnalytics";
+import { writeAuditLog } from "@/lib/auditLog";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { Employee } from "@/types/database";
@@ -46,14 +47,30 @@ export async function POST(
       }
     }
 
+    const nowIso = new Date().toISOString();
     const rpcRes = await supabase.rpc("release_employee_device_lock", {
       p_emp_id: targetEmpId,
       p_force_admin: true,
     });
 
-    if (rpcRes.error) {
-      // Fallback: clear columns directly if RPC signature differs
-      const directRes = await supabase
+    // Always clear bound_device_id + revoke existing sessions + record reset audit metadata
+    const clearAuditRes = await supabase
+      .from("employees")
+      .update({
+        bound_device_id: null,
+        active_device_id: null,
+        active_device_info: null,
+        device_locked_at: null,
+        device_reset_at: nowIso,
+        device_reset_by: auth.session.id,
+        session_revoked_at: nowIso,
+      })
+      .eq("id", targetEmpId)
+      .eq("company_id", auth.session.company_id);
+
+    if (clearAuditRes.error) {
+      // Fallback if optional Step 2 / bound_device_id columns aren't migrated yet
+      const fallbackRes = await supabase
         .from("employees")
         .update({
           active_device_id: null,
@@ -63,7 +80,7 @@ export async function POST(
         .eq("id", targetEmpId)
         .eq("company_id", auth.session.company_id);
 
-      if (directRes.error) {
+      if (rpcRes.error && fallbackRes.error) {
         return NextResponse.json(
           {
             error: `Failed to reset device lock: ${rpcRes.error.message}`,
@@ -72,6 +89,16 @@ export async function POST(
         );
       }
     }
+
+    await writeAuditLog({
+      companyId: auth.session.company_id,
+      actorEmployeeId: auth.session.id,
+      action: "device.reset",
+      entityType: "employee",
+      entityId: targetEmpId,
+      afterJson: { device_reset_at: nowIso, session_revoked_at: nowIso },
+      request,
+    });
 
     return NextResponse.json({ ok: true });
   } catch (err) {

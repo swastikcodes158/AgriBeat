@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDownlineEmployeeIds } from "@/lib/adminAnalytics";
+import { generateIdempotencyKey } from "@/lib/idempotency";
 import { generateSalesOrderNumber, isTbmOrAbove } from "@/lib/salesOrdersApi";
 import { requireVerifiedSession } from "@/lib/serverAuth";
 import { withServerSpan } from "@/lib/serverTracing";
@@ -150,6 +151,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => null)) as {
       order_number?: unknown;
+      idempotency_key?: unknown;
       distributor_id?: unknown;
       distributor_name?: unknown;
       distributor_mobile?: unknown;
@@ -245,10 +247,34 @@ export async function POST(request: NextRequest) {
         ? body.order_number.trim()
         : generateSalesOrderNumber();
 
+    const idempotencyKey =
+      typeof body?.idempotency_key === "string" &&
+      body.idempotency_key.trim().length >= 8
+        ? body.idempotency_key.trim()
+        : generateIdempotencyKey();
+
     const supabase = getSupabaseAdminClient();
+
+    // Idempotency dedupe check scoped strictly to (company_id, idempotency_key)
+    const existingByKey = await supabase
+      .from("sales_orders")
+      .select("*")
+      .eq("company_id", auth.session.company_id)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+
+    if (!existingByKey.error && existingByKey.data) {
+      span.setStatusCode(200);
+      return NextResponse.json({
+        order: existingByKey.data as SalesOrder,
+        deduplicated: true,
+      });
+    }
+
     const baseInsert = {
       company_id: auth.session.company_id,
       order_number: orderNumber,
+      idempotency_key: idempotencyKey,
       distributor_name: distributorName,
       distributor_mobile:
         typeof body?.distributor_mobile === "string" &&
@@ -300,6 +326,19 @@ export async function POST(request: NextRequest) {
       if (!attempt.error) return attempt;
 
       const msg = String(attempt.error.message ?? "").toLowerCase();
+      // If optional idempotency_key column isn't migrated yet, retry cleanly without it
+      if (
+        msg.includes("idempotency_key") &&
+        (attempt.error.code === "PGRST204" || attempt.error.code === "42703")
+      ) {
+        const withoutKey = { ...row } as Record<string, unknown>;
+        delete withoutKey.idempotency_key;
+        return supabase
+          .from("sales_orders")
+          .insert(withoutKey)
+          .select("*")
+          .single();
+      }
       // If DB check constraint only accepts legacy 'PENDING_TBM_APPROVAL', retry cleanly
       if (attempt.error.code === "23514" || msg.includes("status_check")) {
         return supabase

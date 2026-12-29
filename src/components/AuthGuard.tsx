@@ -191,7 +191,7 @@ export function AuthGuard({ requireAdmin = false, children }: AuthGuardProps) {
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-100 bg-white/90 px-8 py-7 shadow-lg shadow-emerald-950/5">
           <Loader2 className="h-7 w-7 animate-spin text-emerald-700" />
           <p className="text-sm font-medium text-slate-700">
-            Verifying MPSR access &amp; Supabase session...
+            Verifying AgriBeat access &amp; Supabase session...
           </p>
         </div>
       </main>

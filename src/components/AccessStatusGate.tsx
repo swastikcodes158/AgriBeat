@@ -40,7 +40,7 @@ const GATE_COPY: Record<
   pending: {
     title: "Pending Approval",
     description:
-      "Your AgriBeat access request has been recorded and is waiting for approval from the MPSR Zonal Head.",
+      "Your AgriBeat access request has been recorded and is waiting for approval from your Zonal Head / Admin.",
     accent: "border-amber-200 bg-amber-50/70",
     iconBg: "bg-amber-100 text-amber-700 ring-amber-50",
     icon: Clock,
@@ -56,7 +56,7 @@ const GATE_COPY: Record<
   blocked: {
     title: "Access Blocked",
     description:
-      "Your account has been blocked by the administrator. Please contact your MPSR Zonal Head to restore access.",
+      "Your account has been blocked by the administrator. Please contact your Zonal Head / Admin to restore access.",
     accent: "border-red-200 bg-red-50/70",
     iconBg: "bg-red-100 text-red-700 ring-red-50",
     icon: ShieldBan,
@@ -72,7 +72,7 @@ const GATE_COPY: Record<
   expired: {
     title: "Temporary Access Expired",
     description:
-      "Your 1-month temporary access window has expired. Request renewal from the MPSR Zonal Head to continue logging field activities.",
+      "Your 1-month temporary access window has expired. Request renewal from your Zonal Head / Admin to continue logging field activities.",
     accent: "border-orange-200 bg-orange-50/70",
     iconBg: "bg-orange-100 text-orange-700 ring-orange-50",
     icon: CalendarX2,
@@ -80,7 +80,7 @@ const GATE_COPY: Record<
   inactive: {
     title: "Access Unavailable",
     description:
-      "Your account is not currently active. Please reach out to your MPSR Zonal Head for assistance.",
+      "Your account is not currently active. Please reach out to your Zonal Head / Admin for assistance.",
     accent: "border-slate-200 bg-slate-50",
     iconBg: "bg-slate-200 text-slate-700 ring-slate-100",
     icon: AlertCircle,

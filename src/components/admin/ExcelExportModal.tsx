@@ -45,7 +45,7 @@ export function ExcelExportModal({
   const [done, setDone] = useState<ExportCorporateExcelResult | null>(null);
 
   const filterSummary = `District: ${
-    selectedDistrict === "ALL" ? "All MPSR" : selectedDistrict
+    selectedDistrict === "ALL" ? "All Districts" : selectedDistrict
   } • Date: ${
     dateFilter.preset === "custom"
       ? `${dateFilter.from || "Start"} to ${dateFilter.to || "Today"}`
@@ -59,6 +59,25 @@ export function ExcelExportModal({
     setDone(null);
     setExporting(true);
     try {
+      const checkRes = await fetch("/api/audit/export", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format: "xlsx",
+          scope,
+          entity_type: "regional_workbook",
+        }),
+      });
+      if (!checkRes.ok) {
+        const errData = (await checkRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          errData?.error || "Bulk Excel export is not permitted for your role."
+        );
+      }
+
       const result = await withTimeout(
         exportCorporateExcelReport({
           companyId,
@@ -135,11 +154,11 @@ export function ExcelExportModal({
               />
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  All MPSR Data Till Date
+                  All Regional Data Till Date
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   Exports all activities, farmers, retailers, and team records across
-                  MPSR regardless of active filters.
+                  your region regardless of active filters.
                 </p>
               </div>
             </button>

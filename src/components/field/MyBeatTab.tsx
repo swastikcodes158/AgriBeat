@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, MapPin, MapPinOff, MapPinPlus, Search, Store, Users } from "lucide-react";
+import { BarChart3, MapPin, MapPinOff, MapPinPlus, Pencil, Search, Store, Users } from "lucide-react";
 import { fetchVillageEntityCounts, getVillageTehsil } from "@/lib/fieldApi";
 import { t, type Lang } from "@/lib/i18n";
 import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
+import { getVillagePotentialSummary } from "@/lib/villagePotentials";
 import {
   formatDistrictVillageLabel,
   sortVillagesByDistrictAndName,
 } from "@/lib/villageSort";
+import { EditVillageModal } from "@/components/EditVillageModal";
 import { VillageDataModal } from "@/components/field/VillageDataModal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { VillageListSkeleton } from "@/components/ui/Skeleton";
@@ -23,6 +25,7 @@ interface MyBeatTabProps {
   lang: Lang;
   onStartSurveyInVillage: (villageId: string) => void;
   onOpenAddVillage?: () => void;
+  onVillageUpdated?: (updated: VillageBeat) => void;
 }
 
 export function MyBeatTab({
@@ -33,12 +36,16 @@ export function MyBeatTab({
   lang,
   onStartSurveyInVillage,
   onOpenAddVillage,
+  onVillageUpdated,
 }: MyBeatTabProps) {
   const [farmerCounts, setFarmerCounts] = useState<Record<string, number>>({});
   const [retailerCounts, setRetailerCounts] = useState<Record<string, number>>({});
   const [countsLoading, setCountsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedVillage, setSelectedVillage] = useState<VillageBeat | null>(
+    null
+  );
+  const [editingVillage, setEditingVillage] = useState<VillageBeat | null>(
     null
   );
 
@@ -234,16 +241,7 @@ export function MyBeatTab({
             {sortedAndFiltered.map((village) => {
               const count = farmerCounts[village.id] ?? 0;
               const tehsil = getVillageTehsil(village);
-              const rabiKg =
-                village.rabi_corn_potential_kg !== null &&
-                village.rabi_corn_potential_kg !== undefined
-                  ? Number(village.rabi_corn_potential_kg)
-                  : null;
-              const kharifKg =
-                village.kharif_corn_potential_kg !== null &&
-                village.kharif_corn_potential_kg !== undefined
-                  ? Number(village.kharif_corn_potential_kg)
-                  : null;
+              const potential = getVillagePotentialSummary(village);
               const hasCoords =
                 typeof village.lat === "number" &&
                 typeof village.lng === "number" &&
@@ -274,17 +272,38 @@ export function MyBeatTab({
                           {retailerCounts[village.id]} {t(lang, "retailersCount")}
                         </span>
                       )}
-                      {rabiKg !== null && (
-                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
-                          {t(lang, "rabiPotentialShort")}:{" "}
-                          {rabiKg.toLocaleString("en-IN")} kg
-                        </span>
-                      )}
-                      {kharifKg !== null && (
-                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
-                          {t(lang, "kharifPotentialShort")}:{" "}
-                          {kharifKg.toLocaleString("en-IN")} kg
-                        </span>
+                      {!potential.isLegacyOnly ? (
+                        <>
+                          {potential.cornKg > 0 && (
+                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
+                              {lang === "hi" ? "मक्का" : "Corn"}:{" "}
+                              {potential.cornKg.toLocaleString("en-IN")} kg
+                            </span>
+                          )}
+                          {potential.bajraKg > 0 && (
+                            <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
+                              {lang === "hi" ? "बाजरा" : "Bajra"}:{" "}
+                              {potential.bajraKg.toLocaleString("en-IN")} kg
+                            </span>
+                          )}
+                          {potential.othersKg > 0 && (
+                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                              {lang === "hi" ? "अन्य" : "Others"}:{" "}
+                              {potential.othersKg.toLocaleString("en-IN")} kg
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
+                            {t(lang, "rabiPotentialShort")}:{" "}
+                            {potential.legacyRabiKg.toLocaleString("en-IN")} kg
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
+                            {t(lang, "kharifPotentialShort")}:{" "}
+                            {potential.legacyKharifKg.toLocaleString("en-IN")} kg
+                          </span>
+                        </>
                       )}
                       <span
                         className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -305,14 +324,24 @@ export function MyBeatTab({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setSelectedVillage(village)}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-95"
-                  >
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    <span>{t(lang, "dataBtn")}</span>
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingVillage(village)}
+                      aria-label={lang === "hi" ? "गाँव संपादित करें" : "Edit village"}
+                      className="inline-flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-2 text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedVillage(village)}
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-95"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      <span>{t(lang, "dataBtn")}</span>
+                    </button>
+                  </div>
                 </li>
               );
             })}
@@ -330,6 +359,18 @@ export function MyBeatTab({
           onLogVisit={(villageId) => {
             setSelectedVillage(null);
             onStartSurveyInVillage(villageId);
+          }}
+        />
+      )}
+
+      {editingVillage && (
+        <EditVillageModal
+          village={editingVillage}
+          lang={lang}
+          onClose={() => setEditingVillage(null)}
+          onSaved={(updated) => {
+            setEditingVillage(null);
+            onVillageUpdated?.(updated);
           }}
         />
       )}

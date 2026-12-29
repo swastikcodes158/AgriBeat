@@ -145,7 +145,7 @@ export function ActivateProfileForm({
           <span>First-Time Profile Activation / पहली बार सक्रिय करें</span>
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-emerald-900/80">
-          Pre-loaded MPSR staff: claim your profile to link your real mobile number
+          Pre-loaded field staff: claim your profile to link your real mobile number
           and set a password while keeping all your villages, points, and team intact.
         </p>
       </div>
@@ -170,7 +170,7 @@ export function ActivateProfileForm({
           <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
             <span>
-              All pre-loaded MPSR profiles are already claimed. Use Sign In or New Staff.
+              All pre-loaded staff profiles are already claimed. Use Sign In or New Staff.
             </span>
           </div>
         ) : (

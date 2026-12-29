@@ -35,7 +35,7 @@ export function isDemoModeEnabled(): boolean {
 }
 
 /**
- * Generates an easy-to-type 8-character strong password (e.g., Lg@48291).
+ * Generates an easy-to-type 8-character strong password (e.g., Ab@48291).
  */
 export function generateEasyStrongPassword(): string {
   const prefixes = ["Ab", "Ag", "Kp", "Sd"];

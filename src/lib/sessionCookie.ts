@@ -7,6 +7,7 @@ export interface SessionCookiePayload {
   company_id: string;
   designation: string;
   access_status: string;
+  iat?: number; // Issued-at Unix timestamp in seconds (for forced revocation checks)
   exp: number; // Unix timestamp in seconds
 }
 
@@ -71,9 +72,11 @@ export async function signSessionToken(
     );
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
   const payload: SessionCookiePayload = {
     ...input,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
   };
 
   const enc = new TextEncoder();

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { writeAuditLog } from "@/lib/auditLog";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
@@ -44,13 +45,16 @@ export async function PATCH(
     const supabase = getSupabaseAdminClient();
 
     if (status === "rejected") {
+      const nowIso = new Date().toISOString();
       const fullPayload = {
         access_status: "rejected",
-        rejected_at: new Date().toISOString(),
+        rejected_at: nowIso,
         rejection_reason: rejectionReason,
         active_device_id: null,
         active_device_info: null,
         device_locked_at: null,
+        session_revoked_at: nowIso,
+        is_active: false,
       };
       const primary = await supabase
         .from("employees")
@@ -72,6 +76,15 @@ export async function PATCH(
           );
         }
       }
+      await writeAuditLog({
+        companyId: auth.session.company_id,
+        actorEmployeeId: auth.session.id,
+        action: "employee.status.rejected",
+        entityType: "employee",
+        entityId: targetEmpId,
+        afterJson: { access_status: "rejected", rejection_reason: rejectionReason },
+        request,
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -82,6 +95,7 @@ export async function PATCH(
           access_status: "active",
           rejected_at: null,
           rejection_reason: null,
+          is_active: true,
         })
         .eq("id", targetEmpId)
         .eq("company_id", auth.session.company_id);
@@ -100,14 +114,41 @@ export async function PATCH(
           );
         }
       }
+      await writeAuditLog({
+        companyId: auth.session.company_id,
+        actorEmployeeId: auth.session.id,
+        action: "employee.status.active",
+        entityType: "employee",
+        entityId: targetEmpId,
+        afterJson: { access_status: "active", is_active: true },
+        request,
+      });
       return NextResponse.json({ ok: true });
     }
 
-    const { error } = await supabase
+    const nowIso = new Date().toISOString();
+    const revokeUpdate =
+      status === "blocked" || status === "expired"
+        ? {
+            access_status: status,
+            session_revoked_at: nowIso,
+            is_active: false,
+          }
+        : { access_status: status };
+
+    const primaryStatusRes = await supabase
       .from("employees")
-      .update({ access_status: status })
+      .update(revokeUpdate)
       .eq("id", targetEmpId)
       .eq("company_id", auth.session.company_id);
+
+    const { error } = primaryStatusRes.error
+      ? await supabase
+          .from("employees")
+          .update({ access_status: status })
+          .eq("id", targetEmpId)
+          .eq("company_id", auth.session.company_id)
+      : primaryStatusRes;
 
     if (error) {
       return NextResponse.json(
@@ -115,6 +156,16 @@ export async function PATCH(
         { status: 500 }
       );
     }
+
+    await writeAuditLog({
+      companyId: auth.session.company_id,
+      actorEmployeeId: auth.session.id,
+      action: `employee.status.${status}`,
+      entityType: "employee",
+      entityId: targetEmpId,
+      afterJson: revokeUpdate,
+      request,
+    });
 
     return NextResponse.json({ ok: true });
   } catch (err) {
