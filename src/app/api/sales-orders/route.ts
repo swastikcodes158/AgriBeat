@@ -5,8 +5,10 @@ import { generateSalesOrderNumber, isTbmOrAbove } from "@/lib/salesOrdersApi";
 import { requireVerifiedSession } from "@/lib/serverAuth";
 import { withServerSpan } from "@/lib/serverTracing";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { getPackingSizeKg, normalizePackingSizes, roundKg } from "@/lib/weightUtils";
 import type {
   Employee,
+  Product,
   SalesOrder,
   SalesOrderLineItem,
   StockPointNotification,
@@ -182,6 +184,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const supabase = getSupabaseAdminClient();
+    const { data: prodRows } = await supabase
+      .from("products")
+      .select("*")
+      .eq("company_id", auth.session.company_id);
+
+    const productMap = new Map<string, Product>();
+    for (const p of (prodRows ?? []) as Product[]) {
+      productMap.set(p.id, {
+        ...p,
+        packing_sizes: normalizePackingSizes(p.packing_sizes, p.packing_types),
+      });
+    }
+
     const rawItems = Array.isArray(body?.items) ? body.items : [];
     const items: SalesOrderLineItem[] = rawItems
       .filter(
@@ -213,6 +229,13 @@ export async function POST(request: NextRequest) {
             )
           )
         );
+        const prod = productId ? productMap.get(productId) : undefined;
+        const rawPacketSize = Number(item.packet_size_kg ?? item.pack_weight_kg);
+        const packetSizeKg =
+          Number.isFinite(rawPacketSize) && rawPacketSize > 0
+            ? roundKg(rawPacketSize)
+            : getPackingSizeKg(prod, packingType);
+        const lineTotalKg = roundKg(qty * packetSizeKg);
         const rate = Math.max(0, Number(item.rate ?? 0) || 0);
         return {
           product_id: productId,
@@ -220,6 +243,9 @@ export async function POST(request: NextRequest) {
           hybrid_name: productName,
           crop,
           packing_type: packingType,
+          packet_size_kg: packetSizeKg,
+          pack_weight_kg: packetSizeKg,
+          total_kg: lineTotalKg,
           qty_packets: qty,
           quantity_packets: qty,
           rate,
@@ -239,6 +265,9 @@ export async function POST(request: NextRequest) {
       (sum, i) => sum + (i.qty_packets ?? i.quantity_packets),
       0
     );
+    const totalKg = roundKg(
+      items.reduce((sum, i) => sum + (Number(i.total_kg) || 0), 0)
+    );
     const totalAmount =
       Math.round(items.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
 
@@ -252,8 +281,6 @@ export async function POST(request: NextRequest) {
       body.idempotency_key.trim().length >= 8
         ? body.idempotency_key.trim()
         : generateIdempotencyKey();
-
-    const supabase = getSupabaseAdminClient();
 
     // Idempotency dedupe check scoped strictly to (company_id, idempotency_key)
     const existingByKey = await supabase
@@ -293,6 +320,7 @@ export async function POST(request: NextRequest) {
           : null,
       items_json: items,
       total_packets: totalPackets,
+      total_kg: totalKg,
       total_amount: totalAmount,
       remarks:
         typeof body?.remarks === "string" && body.remarks.trim()
@@ -326,18 +354,34 @@ export async function POST(request: NextRequest) {
       if (!attempt.error) return attempt;
 
       const msg = String(attempt.error.message ?? "").toLowerCase();
-      // If optional idempotency_key column isn't migrated yet, retry cleanly without it
+      // If optional idempotency_key or total_kg column isn't migrated yet, retry cleanly without it
       if (
-        msg.includes("idempotency_key") &&
+        (msg.includes("idempotency_key") || msg.includes("total_kg")) &&
         (attempt.error.code === "PGRST204" || attempt.error.code === "42703")
       ) {
-        const withoutKey = { ...row } as Record<string, unknown>;
-        delete withoutKey.idempotency_key;
-        return supabase
+        const cleaned = { ...row } as Record<string, unknown>;
+        if (msg.includes("idempotency_key")) delete cleaned.idempotency_key;
+        if (msg.includes("total_kg")) delete cleaned.total_kg;
+        const retryClean = await supabase
           .from("sales_orders")
-          .insert(withoutKey)
+          .insert(cleaned)
           .select("*")
           .single();
+        if (!retryClean.error) return retryClean;
+        const rMsg = String(retryClean.error.message ?? "").toLowerCase();
+        if (
+          (rMsg.includes("idempotency_key") || rMsg.includes("total_kg")) &&
+          (retryClean.error.code === "PGRST204" || retryClean.error.code === "42703")
+        ) {
+          delete cleaned.idempotency_key;
+          delete cleaned.total_kg;
+          return supabase
+            .from("sales_orders")
+            .insert(cleaned)
+            .select("*")
+            .single();
+        }
+        return retryClean;
       }
       // If DB check constraint only accepts legacy 'PENDING_TBM_APPROVAL', retry cleanly
       if (attempt.error.code === "23514" || msg.includes("status_check")) {

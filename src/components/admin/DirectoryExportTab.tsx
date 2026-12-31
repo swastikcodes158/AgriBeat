@@ -194,7 +194,7 @@ export function DirectoryExportTab({
           "District",
           "Total Agri Land (Acres)",
           "User Status",
-          "KH26 Pkts",
+          "KH26 (kg)",
           "Total Activities",
           "Last Visited At",
         ],
@@ -384,7 +384,7 @@ export function DirectoryExportTab({
                   <th className="px-3 py-3">Village / Tehsil / District</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3 text-right">Total Agri Land</th>
-                  <th className="px-3 py-3 text-right">KH26 Pkts</th>
+                  <th className="px-3 py-3 text-right">KH26 (kg)</th>
                   <th className="px-4 py-3 text-right">
                     <button
                       type="button"

@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
           photo_urls?: unknown;
           activity_date?: unknown;
           point_awarded?: unknown;
+          next_year_planned_packets?: unknown;
         } | null;
 
         const activityType =
@@ -220,6 +221,45 @@ export async function POST(request: NextRequest) {
 
         const normalizedGpsStatus = normalizeGpsStatus(gps.gpsStatus);
 
+        const customObj =
+          body?.custom_responses_json &&
+          typeof body.custom_responses_json === "object" &&
+          !Array.isArray(body.custom_responses_json)
+            ? (body.custom_responses_json as Record<string, unknown>)
+            : null;
+
+        const nextYearPlannedRaw =
+          body?.next_year_planned_packets ??
+          customObj?.next_year_planned_packets;
+        const nextYearPlanned = Math.max(
+          0,
+          Math.round(Number(nextYearPlannedRaw) || 0)
+        );
+        const sownPackets = Math.max(
+          0,
+          Math.round(Number(customObj?.kh26_pkts) || 0)
+        );
+        const rawPacketSize = Number(customObj?.packet_size_kg);
+        const packetSizeKg =
+          Number.isFinite(rawPacketSize) && rawPacketSize > 0
+            ? Math.round(rawPacketSize * 1000) / 1000
+            : 1;
+        const sownCropKg = Math.max(
+          0,
+          Math.round(
+            ((Number(customObj?.sown_crop_kg) || sownPackets * packetSizeKg) || 0) *
+              1000
+          ) / 1000
+        );
+        const nextYearPlannedKg = Math.max(
+          0,
+          Math.round(
+            ((Number(customObj?.next_year_planned_kg) ||
+              nextYearPlanned * packetSizeKg) ||
+              0) * 1000
+          ) / 1000
+        );
+
         const extendedRow = {
           ...baseRow,
           idempotency_key: idempotencyKey,
@@ -227,6 +267,9 @@ export async function POST(request: NextRequest) {
           gps_distance_meters: gps.distanceMeters,
           gps_status: normalizedGpsStatus,
           photo_urls: photoUrls,
+          next_year_planned_packets: nextYearPlanned,
+          sown_crop_kg: sownCropKg,
+          next_year_planned_kg: nextYearPlannedKg,
         };
 
         const primary = await supabase

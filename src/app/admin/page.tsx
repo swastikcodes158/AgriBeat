@@ -22,6 +22,7 @@ import {
   Monitor,
   Package,
   Pencil,
+  Power,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -56,6 +57,7 @@ import { PresaPosaAttendeesTab } from "@/components/admin/PresaPosaAttendeesTab"
 import { ProductComplaintsAdminTab } from "@/components/admin/ProductComplaintsAdminTab";
 import { ProductsAdminTab } from "@/components/admin/ProductsAdminTab";
 import { SalesOrdersAdminTab } from "@/components/admin/SalesOrdersAdminTab";
+import { SalesTargetsAdminTab } from "@/components/admin/SalesTargetsAdminTab";
 import { TeamHierarchyTab } from "@/components/admin/TeamHierarchyTab";
 import { TerminateEmployeeModal } from "@/components/admin/TerminateEmployeeModal";
 import { TravelLogsAdminTab } from "@/components/admin/TravelLogsAdminTab";
@@ -82,6 +84,7 @@ type AdminTab =
   | "access"
   | "hierarchy"
   | "form_builder"
+  | "sales_targets"
   | "audit_logs";
 
 function AdminDashboardContent({
@@ -123,6 +126,20 @@ function AdminDashboardContent({
   const [showCreatePositionModal, setShowCreatePositionModal] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [salesTargetsEnabled, setSalesTargetsEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/admin/feature-flags", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { enable_sales_targets?: boolean } | null) => {
+        setSalesTargetsEnabled(d?.enable_sales_targets === true);
+      })
+      .catch(() => {});
+  }, []);
 
   // Authoritative permissions from server dataset (with safe client fallback before load).
   // Grants full tab & editor access to Business Head, Regional Business Head,
@@ -145,11 +162,13 @@ function AdminDashboardContent({
   // Guard: Team Hierarchy, Distributors, Products & Audit Logs are strictly Admin-only (canEditHierarchy);
   // Form Builder is available to every user with Admin Dashboard access.
   const safeActiveTab: AdminTab =
-    !canEditHierarchy &&
-    (activeTab === "hierarchy" ||
-      activeTab === "distributors" ||
-      activeTab === "products" ||
-      activeTab === "audit_logs")
+    (!canEditHierarchy &&
+      (activeTab === "hierarchy" ||
+        activeTab === "distributors" ||
+        activeTab === "products" ||
+        activeTab === "sales_targets" ||
+        activeTab === "audit_logs")) ||
+    (!salesTargetsEnabled && activeTab === "sales_targets")
       ? "analytics"
       : activeTab;
 
@@ -173,9 +192,12 @@ function AdminDashboardContent({
       "access",
       ...(canEditHierarchy ? (["hierarchy"] as AdminTab[]) : []),
       "form_builder",
+      ...(canEditHierarchy && salesTargetsEnabled
+        ? (["sales_targets"] as AdminTab[])
+        : []),
       ...(canEditHierarchy ? (["audit_logs"] as AdminTab[]) : []),
     ],
-    [canEditHierarchy]
+    [canEditHierarchy, salesTargetsEnabled]
   );
   const isMoreActive = moreTabIds.includes(safeActiveTab);
   const pillTargetKey: AdminTab | "more" = isMoreActive ? "more" : safeActiveTab;
@@ -475,9 +497,11 @@ function AdminDashboardContent({
                                 ? "Team Hierarchy"
                                 : safeActiveTab === "form_builder"
                                   ? "Form Builder"
-                                  : safeActiveTab === "audit_logs"
-                                    ? "Audit Logs"
-                                    : "More"}
+                                  : safeActiveTab === "sales_targets"
+                                    ? "Sales & Targets"
+                                    : safeActiveTab === "audit_logs"
+                                      ? "Audit Logs"
+                                      : "More"}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5" />
                 </>
@@ -567,6 +591,20 @@ function AdminDashboardContent({
                     setActiveTab("form_builder");
                   },
                 },
+                ...(canEditHierarchy && salesTargetsEnabled
+                  ? [
+                      {
+                        id: "sales_targets",
+                        label: "Sales & Targets",
+                        icon: <Award className="h-4 w-4 text-emerald-700" />,
+                        active: safeActiveTab === "sales_targets",
+                        onSelect: () => {
+                          saveAdminScroll();
+                          setActiveTab("sales_targets");
+                        },
+                      },
+                    ]
+                  : []),
                 ...(canEditHierarchy
                   ? [
                       {
@@ -650,6 +688,31 @@ function AdminDashboardContent({
                   icon: <KeyRound className="h-4 w-4 text-slate-500" />,
                   onSelect: () => setShowSelfPasswordModal(true),
                 },
+                ...(canEditHierarchy && !salesTargetsEnabled
+                  ? [
+                      {
+                        id: "enable-sales-targets",
+                        label: "Enable Sales & Targets",
+                        icon: <Power className="h-4 w-4 text-emerald-700" />,
+                        onSelect: () => {
+                          void fetch("/api/admin/feature-flags", {
+                            method: "POST",
+                            credentials: "same-origin",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ enable_sales_targets: true }),
+                          })
+                            .then((r) => {
+                              if (r.ok) {
+                                setSalesTargetsEnabled(true);
+                                setActiveTab("sales_targets");
+                                setBannerNotice("Sales & Targets module enabled.");
+                              }
+                            })
+                            .catch(() => {});
+                        },
+                      },
+                    ]
+                  : []),
                 {
                   id: "expiry-check",
                   label: "Expiry Check",
@@ -829,6 +892,16 @@ function AdminDashboardContent({
             companyId={company.id}
             initialFields={dataset?.formFields}
             initialHasSegmentColumn={dataset?.hasFormSegmentColumn ?? true}
+          />
+        ) : safeActiveTab === "sales_targets" &&
+          canEditHierarchy &&
+          salesTargetsEnabled ? (
+          <SalesTargetsAdminTab
+            onModuleDisabled={() => {
+              setSalesTargetsEnabled(false);
+              setActiveTab("analytics");
+              setBannerNotice("Sales & Targets module disabled.");
+            }}
           />
         ) : safeActiveTab === "audit_logs" && canEditHierarchy ? (
           <AuditLogsAdminTab />

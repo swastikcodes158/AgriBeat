@@ -34,6 +34,7 @@ import {
   updateNotificationStatus,
   updateSalesOrderQuantities,
 } from "@/lib/salesOrdersApi";
+import { computeLineItemKg, computeOrderWeightKg, formatKg } from "@/lib/weightUtils";
 import { formatDate } from "@/lib/routing";
 import { StagedModal } from "@/components/ui/StagedModal";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -263,7 +264,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
       setEditRemarks("");
       setEditNotes("");
       setNotice(
-        `Updated order ${updated.order_number} (${updated.total_packets} pkts).`
+        `Updated order ${updated.order_number} (${formatKg(computeOrderWeightKg(updated))}).`
       );
       await loadData();
     } catch (err) {
@@ -715,7 +716,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
                       <td className="px-3 py-3 text-right tabular-nums">
                         <p className="font-bold text-slate-900">
                           <Package className="mr-1 inline h-3 w-3 text-emerald-700" />
-                          {ord.total_packets} pkts
+                          {formatKg(computeOrderWeightKg(ord))}
                         </p>
                         {typeof ord.original_total_packets === "number" &&
                           ord.original_total_packets !== ord.total_packets && (
@@ -723,7 +724,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
                               title={ord.edit_notes || "Quantity adjusted by admin"}
                               className="mt-0.5 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800"
                             >
-                              Was {ord.original_total_packets} pkts
+                              Orig: {ord.original_total_packets.toLocaleString("en-IN")} units
                             </span>
                           )}
                       </td>
@@ -860,7 +861,7 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
-                    Distributor: {n.distributor_name} • {n.total_packets} pkts •{" "}
+                    Distributor: {n.distributor_name} • {formatKg(n.total_packets)} •{" "}
                     {formatDate(n.notified_at)}
                   </p>
                   {n.summary_text && (
@@ -986,18 +987,22 @@ export function SalesOrdersAdminTab({ companyName }: SalesOrdersAdminTabProps) {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3.5 py-2 text-[11px] font-semibold text-indigo-950">
                 <span>
                   Original Total:{" "}
-                  <strong>
-                    {editingOrder.original_total_packets ??
-                      editingOrder.total_packets}{" "}
-                    pkts
-                  </strong>
+                  <strong>{formatKg(computeOrderWeightKg(editingOrder))}</strong>
                 </span>
                 <div className="flex items-center gap-3">
                   <span>
                     Updated Total:{" "}
                     <strong className="text-emerald-800">
-                      {editTotalPackets} pkts
+                      {formatKg(
+                        editItems.reduce(
+                          (sum, li) => sum + computeLineItemKg(li),
+                          0
+                        )
+                      )}
                     </strong>
+                    <span className="ml-1 text-[10px] text-slate-500">
+                      ({editTotalPackets} units)
+                    </span>
                   </span>
                   <button
                     type="button"

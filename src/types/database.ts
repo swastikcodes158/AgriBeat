@@ -38,7 +38,54 @@ export type Company = {
   enforce_single_device?: boolean | null;
   gps_max_radius_meters?: number | null;
   gps_max_accuracy_meters?: number | null;
+  allow_manager_bulk_export?: boolean | null;
+  enable_sales_targets?: boolean | null;
   [key: string]: unknown;
+};
+
+export type SalesTarget = {
+  id: string;
+  company_id: string;
+  emp_id: string;
+  period_label: string;
+  target_packets: number;
+  target_value: number;
+  last_year_packets: number;
+  last_year_value: number;
+  created_by: string | null;
+  updated_at: string;
+};
+
+export type SalesTargetSummaryRow = {
+  emp_id: string;
+  employee_name: string;
+  designation: string;
+  territory_name: string;
+  region_name: string;
+  period_label: string;
+  target_id: string | null;
+  last_year_orders_packets: number;
+  last_year_orders_kg: number;
+  last_year_orders_value: number;
+  last_year_baseline_packets: number;
+  last_year_baseline_kg: number;
+  last_year_baseline_value: number;
+  last_year_total_packets: number;
+  last_year_total_kg: number;
+  last_year_total_value: number;
+  current_packets: number;
+  current_kg: number;
+  current_value: number;
+  target_packets: number;
+  target_kg: number;
+  target_value: number;
+  achievement_packets_pct: number | null;
+  achievement_kg_pct: number | null;
+  achievement_value_pct: number | null;
+  yoy_packets_pct: number | null;
+  yoy_kg_pct: number | null;
+  yoy_value_pct: number | null;
+  updated_at: string | null;
 };
 
 export type CompanyPosition = {
@@ -219,6 +266,9 @@ export type Activity = {
   photo_urls?: string[] | null;
   idempotency_key?: string | null;
   point_awarded: number | null;
+  next_year_planned_packets?: number | null;
+  sown_crop_kg?: number | null;
+  next_year_planned_kg?: number | null;
   activity_date: string;
   created_at?: string | null;
 };
@@ -292,13 +342,21 @@ export type SalesOrderStatus =
   | "REJECTED"
   | "DISPATCHED";
 
+export type PackingSizeOption = {
+  label: string;
+  size_kg: number;
+};
+
 export type Product = {
   id: string;
   company_id: string;
   name: string;
   product_code: string | null;
   crop_name: string;
+  price_per_kg?: number | null;
+  pack_weight_kg?: number | null;
   packing_types: string[];
+  packing_sizes?: PackingSizeOption[] | null;
   is_active: boolean;
   created_at?: string;
 };
@@ -309,6 +367,9 @@ export type SalesOrderLineItem = {
   hybrid_name: string;
   crop: string;
   packing_type?: string | null;
+  packet_size_kg?: number | null;
+  pack_weight_kg?: number | null;
+  total_kg?: number | null;
   qty_packets?: number;
   qty?: number;
   quantity?: number;
@@ -353,6 +414,7 @@ export type SalesOrder = {
   stock_point_contact: string | null;
   items_json: SalesOrderLineItem[];
   total_packets: number;
+  total_kg?: number | null;
   total_amount: number;
   original_total_packets?: number | null;
   edited_by?: string | null;
@@ -467,6 +529,12 @@ export type Database = {
         Row: AuditLog;
         Insert: Partial<AuditLog>;
         Update: Partial<AuditLog>;
+        Relationships: [];
+      };
+      sales_targets: {
+        Row: SalesTarget;
+        Insert: Partial<SalesTarget>;
+        Update: Partial<SalesTarget>;
         Relationships: [];
       };
       sales_orders: {

@@ -16,6 +16,7 @@ import { BottomNav, type FieldTab } from "@/components/field/BottomNav";
 import { DashboardTab } from "@/components/field/DashboardTab";
 import { ExitConfirmModal } from "@/components/field/ExitConfirmModal";
 import { FieldHeader } from "@/components/field/FieldHeader";
+import { FieldTargetCard } from "@/components/field/FieldTargetCard";
 import { KpiDrilldownModal } from "@/components/field/KpiDrilldownModal";
 import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
@@ -525,6 +526,7 @@ function FieldAppContent({
               onPendingChanged={refreshPendingCount}
             />
           </div>
+          <FieldTargetCard lang={lang} />
           <DashboardTab
             employee={employee}
             company={company}

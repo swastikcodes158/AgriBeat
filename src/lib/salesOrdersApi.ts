@@ -1,4 +1,9 @@
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
+import {
+  computeLineItemKg,
+  computeOrderWeightKg,
+  formatKg,
+} from "@/lib/weightUtils";
 import type {
   Distributor,
   Product,
@@ -37,12 +42,15 @@ export function isPendingOrderStatus(
   );
 }
 
-export function formatOrderLineSummary(item: SalesOrderLineItem): string {
+export function formatOrderLineSummary(
+  item: SalesOrderLineItem,
+  productMap?: Map<string, Partial<Product>>
+): string {
   const name = getLineItemProductName(item) || "Product";
   const crop = String(item.crop || "Seed").trim();
   const packing = String(item.packing_type || "Standard").trim();
-  const qty = getLineItemQty(item);
-  return `${name} (${crop}) • ${packing} — ${qty} pkts`;
+  const kg = computeLineItemKg(item, productMap);
+  return `${name} (${crop}) • ${packing} — ${formatKg(kg)}`;
 }
 
 export function generateSalesOrderNumber(): string {
@@ -64,6 +72,7 @@ export function buildStockPointShareText(
     | "stock_point_name"
     | "items_json"
     | "total_packets"
+    | "total_kg"
     | "total_amount"
     | "remarks"
   >,
@@ -73,6 +82,7 @@ export function buildStockPointShareText(
   const lines = items
     .map((item, idx) => `${idx + 1}. ${formatOrderLineSummary(item)}`)
     .join("\n");
+  const totalKg = computeOrderWeightKg(order);
 
   return [
     `*${companyName} — Stock Point Dispatch Alert*`,
@@ -84,7 +94,7 @@ export function buildStockPointShareText(
     "*Items:*",
     lines || "—",
     "",
-    `*Total Packets:* ${order.total_packets}`,
+    `*Total Volume:* ${formatKg(totalKg)}`,
     order.remarks ? `Remarks: ${order.remarks}` : "",
     "",
     "Approved by Admin. Please confirm & prepare dispatch.",
@@ -466,7 +476,9 @@ export interface SaveProductInput {
   name: string;
   product_code?: string;
   crop_name: string;
+  price_per_kg?: number;
   packing_types: string[];
+  packing_sizes?: Array<{ label: string; size_kg: number }>;
   is_active?: boolean;
 }
 

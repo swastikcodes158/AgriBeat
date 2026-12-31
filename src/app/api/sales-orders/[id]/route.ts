@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminSession } from "@/lib/serverAuth";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
-import type { SalesOrder, SalesOrderLineItem } from "@/types/database";
+import { getPackingSizeKg, normalizePackingSizes, roundKg } from "@/lib/weightUtils";
+import type { Product, SalesOrder, SalesOrderLineItem } from "@/types/database";
 
 /**
  * PATCH /api/sales-orders/[id]
@@ -30,6 +31,21 @@ export async function PATCH(
         { error: "Order id is required." },
         { status: 400 }
       );
+    }
+
+    const supabase = getSupabaseAdminClient();
+    const companyId = auth.session.company_id;
+    const { data: prodRows } = await supabase
+      .from("products")
+      .select("*")
+      .eq("company_id", companyId);
+
+    const productMap = new Map<string, Product>();
+    for (const p of (prodRows ?? []) as Product[]) {
+      productMap.set(p.id, {
+        ...p,
+        packing_sizes: normalizePackingSizes(p.packing_sizes, p.packing_types),
+      });
     }
 
     const rawItems = Array.isArray(body?.items) ? body.items : [];
@@ -63,6 +79,13 @@ export async function PATCH(
             )
           )
         );
+        const prod = productId ? productMap.get(productId) : undefined;
+        const rawPacketSize = Number(item.packet_size_kg ?? item.pack_weight_kg);
+        const packetSizeKg =
+          Number.isFinite(rawPacketSize) && rawPacketSize > 0
+            ? roundKg(rawPacketSize)
+            : getPackingSizeKg(prod, packingType);
+        const lineTotalKg = roundKg(qty * packetSizeKg);
         const rate = Math.max(0, Number(item.rate ?? 0) || 0);
         return {
           product_id: productId,
@@ -70,6 +93,9 @@ export async function PATCH(
           hybrid_name: productName,
           crop,
           packing_type: packingType,
+          packet_size_kg: packetSizeKg,
+          pack_weight_kg: packetSizeKg,
+          total_kg: lineTotalKg,
           qty_packets: qty,
           quantity_packets: qty,
           rate,
@@ -84,9 +110,6 @@ export async function PATCH(
         { status: 400 }
       );
     }
-
-    const supabase = getSupabaseAdminClient();
-    const companyId = auth.session.company_id;
 
     const { data: existing, error: findErr } = await supabase
       .from("sales_orders")
@@ -116,6 +139,9 @@ export async function PATCH(
     const totalPackets = items.reduce(
       (sum, i) => sum + (i.qty_packets ?? i.quantity_packets),
       0
+    );
+    const totalKg = roundKg(
+      items.reduce((sum, i) => sum + (Number(i.total_kg) || 0), 0)
     );
     const totalAmount =
       Math.round(items.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
@@ -163,6 +189,7 @@ export async function PATCH(
     const fullUpdates: Partial<SalesOrder> = {
       items_json: items,
       total_packets: totalPackets,
+      total_kg: totalKg,
       total_amount: totalAmount,
       stock_point_name: nextStockPointName,
       stock_point_contact: nextStockPointContact,

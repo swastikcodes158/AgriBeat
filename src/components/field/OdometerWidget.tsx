@@ -41,6 +41,7 @@ export function OdometerWidget({
 }: OdometerWidgetProps) {
   const isHi = lang === "hi";
   const [openLog, setOpenLog] = useState<TravelLog | null>(null);
+  const [completedTodayLog, setCompletedTodayLog] = useState<TravelLog | null>(null);
   const [tablesAvailable, setTablesAvailable] = useState(true);
   const [modalMode, setModalMode] = useState<"start" | "end" | null>(null);
   const [reading, setReading] = useState("");
@@ -60,10 +61,12 @@ export function OdometerWidget({
       if (!res.ok) return;
       const payload = (await res.json().catch(() => null)) as {
         todayOpenLog?: TravelLog | null;
+        todayCompletedLog?: TravelLog | null;
         tablesAvailable?: boolean;
       } | null;
       setTablesAvailable(payload?.tablesAvailable !== false);
       setOpenLog(payload?.todayOpenLog ?? null);
+      setCompletedTodayLog(payload?.todayCompletedLog ?? null);
     } catch {
       // Offline / slow network: keep existing state
     }
@@ -201,17 +204,33 @@ export function OdometerWidget({
         });
         const data = (await res.json().catch(() => null)) as {
           log?: TravelLog;
+          alreadyCheckedIn?: boolean;
+          alreadyCompleted?: boolean;
           error?: string;
         } | null;
         if (!res.ok || !data?.log) {
           throw new Error(data?.error || "Failed to save Day Start reading.");
         }
-        setOpenLog(data.log);
-        setNotice(
-          isHi
-            ? `दिन शुरू हुआ • शुरुआती रीडिंग: ${data.log.start_odometer} km`
-            : `Day started • Start reading: ${data.log.start_odometer} km`
-        );
+        if (data.alreadyCompleted) {
+          setOpenLog(null);
+          setCompletedTodayLog(data.log);
+          setNotice(
+            isHi
+              ? `आज की यात्रा पहले ही पूर्ण हो चुकी है (${data.log.distance_km ?? 0} km)।`
+              : `Today's shift is already completed (${data.log.distance_km ?? 0} km).`
+          );
+        } else {
+          setOpenLog(data.log);
+          setNotice(
+            data.alreadyCheckedIn
+              ? isHi
+                ? `आप आज पहले ही चेक-इन कर चुके हैं (${data.log.start_odometer} km)।`
+                : `Already checked in today (${data.log.start_odometer} km).`
+              : isHi
+                ? `दिन शुरू हुआ • शुरुआती रीडिंग: ${data.log.start_odometer} km`
+                : `Day started • Start reading: ${data.log.start_odometer} km`
+          );
+        }
       } else if (openLog) {
         const res = await fetchWithTimeout(
           `/api/travel-logs/${encodeURIComponent(openLog.id)}/checkout`,
@@ -235,6 +254,7 @@ export function OdometerWidget({
           throw new Error(data?.error || "Failed to save Day End reading.");
         }
         setOpenLog(null);
+        setCompletedTodayLog(data.log);
         setNotice(
           isHi
             ? `दिन समाप्त • कुल दूरी: ${data.log.distance_km ?? 0} km`
@@ -307,11 +327,13 @@ export function OdometerWidget({
               <p className="truncate text-[11px] text-slate-500">
                 {openLog
                   ? `${isHi ? "शुरुआत" : "Started"}: ${openLog.start_odometer} km`
-                  : tablesAvailable
-                    ? isHi
-                      ? "आज की यात्रा अभी शुरू नहीं हुई"
-                      : "Not checked in today"
-                    : "Run wave4 SQL to activate"}
+                  : completedTodayLog
+                    ? `${isHi ? "आज पूर्ण" : "Completed today"}: ${completedTodayLog.distance_km ?? 0} km`
+                    : tablesAvailable
+                      ? isHi
+                        ? "आज की यात्रा अभी शुरू नहीं हुई"
+                        : "Not checked in today"
+                      : "Run wave4 SQL to activate"}
               </p>
             </div>
           </div>
@@ -325,6 +347,11 @@ export function OdometerWidget({
               <LogOut className="h-3.5 w-3.5" />
               <span>{isHi ? "दिन समाप्त" : "Day End"}</span>
             </button>
+          ) : completedTodayLog ? (
+            <span className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{isHi ? "पूर्ण" : "Completed"}</span>
+            </span>
           ) : (
             <button
               type="button"

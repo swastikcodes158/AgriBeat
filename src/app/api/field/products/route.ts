@@ -7,6 +7,7 @@ import {
 import { requireVerifiedSession } from "@/lib/serverAuth";
 import { startRequestLogger } from "@/lib/serverLogger";
 import { getSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { normalizePackingSizes } from "@/lib/weightUtils";
 import type { Product } from "@/types/database";
 
 function isMissingTableError(msg: string | undefined): boolean {
@@ -52,12 +53,22 @@ export async function GET(request: NextRequest) {
         throw new Error(`Failed to load products: ${error.message}`);
       }
 
-      const products: Product[] = ((data ?? []) as Product[]).map((p) => ({
-        ...p,
-        packing_types: Array.isArray(p.packing_types)
-          ? p.packing_types.map((s) => String(s ?? "").trim()).filter(Boolean)
-          : [],
-      }));
+      const products: Product[] = ((data ?? []) as Product[]).map((p) => {
+        const packingSizes = normalizePackingSizes(
+          p.packing_sizes,
+          p.packing_types
+        );
+        return {
+          ...p,
+          price_per_kg: Math.max(
+            0,
+            Math.round((Number(p.price_per_kg ?? 0) || 0) * 100) / 100
+          ),
+          pack_weight_kg: packingSizes[0]?.size_kg ?? p.pack_weight_kg ?? null,
+          packing_sizes: packingSizes,
+          packing_types: packingSizes.map((ps) => ps.label),
+        };
+      });
 
       return { products, tablesAvailable: true };
     });

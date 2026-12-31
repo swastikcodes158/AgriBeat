@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   name text NOT NULL,
   product_code text,
   crop_name text NOT NULL,
+  price_per_kg numeric(12,2) NOT NULL DEFAULT 0 CHECK (price_per_kg >= 0),
   packing_types jsonb NOT NULL DEFAULT '[]'::jsonb,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()

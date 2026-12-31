@@ -70,6 +70,13 @@ import {
 import type { ToastPayload } from "@/components/field/SurveyToast";
 import { VillageBeatSelector } from "@/components/field/VillageBeatSelector";
 import { formatDate } from "@/lib/routing";
+import { fetchFieldProducts } from "@/lib/salesOrdersApi";
+import {
+  formatKg,
+  getPackingSizeKg,
+  normalizePackingSizes,
+  roundKg,
+} from "@/lib/weightUtils";
 import type {
   Activity,
   Company,
@@ -77,6 +84,7 @@ import type {
   Farmer,
   FormField,
   Json,
+  Product,
   Retailer,
   VillageBeat,
 } from "@/types/database";
@@ -187,6 +195,40 @@ export function NewSurveyTab({
   const [totalAcres, setTotalAcres] = useState("");
   const [kh26Pkts, setKh26Pkts] = useState("0");
   const [kh27PlannedPkts, setKh27PlannedPkts] = useState("0");
+  const [packProducts, setPackProducts] = useState<Product[]>([]);
+  const [selectedPackProductId, setSelectedPackProductId] = useState("");
+  const [selectedPackLabel, setSelectedPackLabel] = useState("");
+  const [packetSizeKg, setPacketSizeKg] = useState("1");
+
+  useEffect(() => {
+    let active = true;
+    const t = window.setTimeout(() => {
+      if (!active || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        return;
+      }
+      void fetchFieldProducts()
+        .then((res) => {
+          if (active) setPackProducts(res.products);
+        })
+        .catch(() => {
+          // Offline / unconfigured catalog falls back cleanly to manual packet size (default 1 kg)
+        });
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(t);
+    };
+  }, []);
+
+  const selectedPackProduct = useMemo(
+    () => packProducts.find((p) => p.id === selectedPackProductId) ?? null,
+    [packProducts, selectedPackProductId]
+  );
+
+  const resolvedPacketSizeKg = useMemo(() => {
+    const num = Number(packetSizeKg);
+    return Number.isFinite(num) && num > 0 ? roundKg(num) : 1;
+  }, [packetSizeKg]);
 
   // Retailer fields + 2 Activity Types (POG & Sales Plan) + Repeat Visit History
   const [existingRetailer, setExistingRetailer] = useState<Retailer | null>(null);
@@ -913,6 +955,18 @@ export function NewSurveyTab({
       finalHybridName = dynamicHybrid;
       responsesPayload.kh26_pkts = parsedKh26;
       responsesPayload.kh27_planned_pkts = parsedKh27;
+      responsesPayload.next_year_planned_packets = parsedKh27;
+      responsesPayload.packet_size_kg = resolvedPacketSizeKg;
+      responsesPayload.sown_crop_kg = roundKg(parsedKh26 * resolvedPacketSizeKg);
+      responsesPayload.next_year_planned_kg = roundKg(
+        parsedKh27 * resolvedPacketSizeKg
+      );
+      if (selectedPackProduct) {
+        responsesPayload.pack_product_name = selectedPackProduct.name;
+      }
+      if (selectedPackLabel) {
+        responsesPayload.pack_label = selectedPackLabel;
+      }
       responsesPayload.user_status = finalUserStatus;
       responsesPayload.is_lg_user = finalIsUserFarmer;
       if (cropPacketsClean.length > 0) {
@@ -1575,6 +1629,110 @@ export function NewSurveyTab({
             />
           </div>
 
+          {/* Product / Pack Size (kg) helper for live KG conversion */}
+          <div className="grid grid-cols-1 gap-2 rounded-xl border border-sky-100 bg-sky-50/55 p-2.5 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-sky-900">
+                {lang === "hi" ? "उत्पाद (वैकल्पिक)" : "Product (optional)"}
+              </label>
+              <select
+                value={selectedPackProductId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedPackProductId(id);
+                  const prod = packProducts.find((p) => p.id === id);
+                  if (prod) {
+                    const variants = normalizePackingSizes(
+                      prod.packing_sizes,
+                      prod.packing_types
+                    );
+                    const first = variants[0];
+                    setSelectedPackLabel(first?.label ?? "");
+                    setPacketSizeKg(String(first?.size_kg ?? 1));
+                  } else {
+                    setSelectedPackLabel("");
+                  }
+                }}
+                className="min-h-[38px] w-full rounded-lg border border-sky-200 bg-white px-2 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600"
+              >
+                <option value="">
+                  {lang === "hi" ? "कस्टम पैक साइज" : "Custom / Manual pack size"}
+                </option>
+                {packProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.crop_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-sky-900">
+                {lang === "hi" ? "पैकिंग प्रकार" : "Packing Variant"}
+              </label>
+              <select
+                disabled={!selectedPackProduct}
+                value={selectedPackLabel}
+                onChange={(e) => {
+                  const lbl = e.target.value;
+                  setSelectedPackLabel(lbl);
+                  if (selectedPackProduct && lbl) {
+                    setPacketSizeKg(
+                      String(getPackingSizeKg(selectedPackProduct, lbl))
+                    );
+                  }
+                }}
+                className="min-h-[38px] w-full rounded-lg border border-sky-200 bg-white px-2 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <option value="">
+                  {selectedPackProduct
+                    ? lang === "hi"
+                      ? "पैकिंग चुनें..."
+                      : "Select packing..."
+                    : lang === "hi"
+                      ? "पहले उत्पाद चुनें"
+                      : "Select product first"}
+                </option>
+                {(selectedPackProduct
+                  ? normalizePackingSizes(
+                      selectedPackProduct.packing_sizes,
+                      selectedPackProduct.packing_types
+                    )
+                  : []
+                ).map((ps) => (
+                  <option key={`${ps.label}-${ps.size_kg}`} value={ps.label}>
+                    {ps.label} ({ps.size_kg} kg)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-sky-900">
+                {lang === "hi" ? "पैकेट साइज (kg)" : "Packet Size (kg)"}
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  inputMode="decimal"
+                  value={packetSizeKg}
+                  onKeyDown={blockNegativeKeyDown}
+                  onChange={(e) =>
+                    setPacketSizeKg(clampNonNegativeString(e.target.value))
+                  }
+                  onBlur={() => {
+                    const n = Number(packetSizeKg);
+                    if (!Number.isFinite(n) || n <= 0) setPacketSizeKg("1");
+                  }}
+                  className="min-h-[38px] w-full rounded-lg border border-sky-200 bg-white pl-2.5 pr-8 text-xs font-bold tabular-nums text-slate-900 outline-none focus:border-emerald-600"
+                />
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                  kg
+                </span>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label
@@ -1602,13 +1760,13 @@ export function NewSurveyTab({
               />
             </div>
 
-            {/* Individual Crop Packets + Add Other Crop Repeater (Item #10) */}
+            {/* Sown Crop Packets */}
             <div>
               <label
                 htmlFor="farmer-kh26"
                 className="mb-1 block truncate text-[11px] font-semibold text-slate-700"
               >
-                {lang === "hi" ? "फ़सल पैकेट" : "Crop Packets"}
+                {lang === "hi" ? "बोए गए फसल पैकेट" : "Sown Crop Packets"}
               </label>
               <input
                 id="farmer-kh26"
@@ -1628,6 +1786,43 @@ export function NewSurveyTab({
                     : "border-slate-300 bg-white"
                 }`}
               />
+              <span className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold tabular-nums text-slate-700">
+                = {formatKg(roundKg((Number(kh26Pkts) || 0) * resolvedPacketSizeKg))}
+              </span>
+            </div>
+
+            {/* Next Year Planned Packets (default 0, non-negative integer) */}
+            <div>
+              <label
+                htmlFor="farmer-next-year-planned"
+                className="mb-1 block truncate text-[11px] font-semibold text-emerald-800"
+              >
+                {lang === "hi"
+                  ? "अगले वर्ष संभावित पैकेट"
+                  : "Next Year Planned Packets"}
+              </label>
+              <input
+                id="farmer-next-year-planned"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step="1"
+                value={kh27PlannedPkts}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setKh27PlannedPkts(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setKh27PlannedPkts(
+                    clampNonNegativeString(kh27PlannedPkts) || "0"
+                  )
+                }
+                placeholder="0"
+                className="min-h-[44px] w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-2.5 text-sm font-semibold text-emerald-950 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              />
+              <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-emerald-800 ring-1 ring-emerald-200">
+                = {formatKg(roundKg((Number(kh27PlannedPkts) || 0) * resolvedPacketSizeKg))}
+              </span>
             </div>
           </div>
 

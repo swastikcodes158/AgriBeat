@@ -243,7 +243,7 @@ export async function exportCorporateExcelReport(
     ["Unique Farmers Covered", exportFarmers.length],
     ["Unique Retailers Covered", exportRetailers.length],
     ["Total Agri Land (Acres)", analytics.kpis.totalAcres],
-    ["KH26 Pkts Sown", analytics.kpis.kh26Pkts],
+    ["KH26 Sales (kg)", analytics.kpis.kh26Pkts],
     ["Total Rabi Crop Potential (KG)", totalRabiPotentialKg],
     ["Total Kharif Crop Potential (KG)", totalKharifPotentialKg],
     ["Overall GPS Verified %", `${analytics.kpis.gpsVerifiedPct}%`],
@@ -261,7 +261,7 @@ export async function exportCorporateExcelReport(
       "Villages Covered",
       "Farmers Covered",
       "Total Agri Land (Acres)",
-      "KH26 Pkts",
+      "KH26 (kg)",
       "Activities Logged",
     ],
     ...analytics.districtRows.map((d) => [
@@ -325,6 +325,7 @@ export async function exportCorporateExcelReport(
     "Latitude",
     "Longitude",
     "Activity Date",
+    "Next Year Planned Packets",
     "Point Awarded",
     "Custom Responses",
   ];
@@ -337,6 +338,22 @@ export async function exportCorporateExcelReport(
     const subjectName = farmer?.name || retailer?.firm_name || "";
     const subjectMobile =
       act.subject_mobile || farmer?.mobile || retailer?.mobile || "";
+    const rawCustom =
+      act.custom_responses_json &&
+      typeof act.custom_responses_json === "object" &&
+      !Array.isArray(act.custom_responses_json)
+        ? (act.custom_responses_json as Record<string, unknown>)
+        : {};
+    const nextYearPkts = Math.max(
+      0,
+      Math.round(
+        Number(
+          act.next_year_planned_packets ??
+            rawCustom.next_year_planned_packets ??
+            0
+        ) || 0
+      )
+    );
 
     return [
       emp?.name ?? "",
@@ -353,6 +370,7 @@ export async function exportCorporateExcelReport(
       act.gps_lat ?? "",
       act.gps_lng ?? "",
       act.activity_date ? String(act.activity_date).slice(0, 10) : "",
+      nextYearPkts,
       Number(act.point_awarded ?? 0),
       formatCustomResponses(act.custom_responses_json),
     ];
@@ -373,7 +391,7 @@ export async function exportCorporateExcelReport(
     "Village",
     "User Status",
     "Total Agri Land (Acres)",
-    "KH26 Pkts",
+    "KH26 (kg)",
     "Total Activities",
     "Last Visited Date",
   ];

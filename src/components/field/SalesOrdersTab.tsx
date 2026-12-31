@@ -23,9 +23,15 @@ import {
   fetchSalesOrders,
   formatOrderLineSummary,
   generateSalesOrderNumber,
-  getLineItemQty,
   getSalesOrderStatusMeta,
 } from "@/lib/salesOrdersApi";
+import {
+  computeLineItemKg,
+  computeOrderWeightKg,
+  formatKg,
+  getPackingSizeKg,
+  roundKg,
+} from "@/lib/weightUtils";
 import { CheckmarkDraw } from "@/components/ui/CheckmarkDraw";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CardSkeleton, SyncProgressBar } from "@/components/ui/Skeleton";
@@ -57,6 +63,7 @@ interface OrderLineDraft {
   product_name: string;
   crop: string;
   packing_type: string;
+  packet_size_kg: number;
   qty_packets: number;
 }
 
@@ -66,6 +73,7 @@ function emptyLineDraft(): OrderLineDraft {
     product_name: "",
     crop: "",
     packing_type: "",
+    packet_size_kg: 0,
     qty_packets: 0,
   };
 }
@@ -187,14 +195,37 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
             product_name: "",
             crop: "",
             packing_type: "",
+            packet_size_kg: 0,
           };
         }
+        const firstPacking = selected.packing_types[0] ?? "";
         return {
           ...row,
           product_id: selected.id,
           product_name: selected.name,
           crop: selected.crop_name,
-          packing_type: selected.packing_types[0] ?? "",
+          packing_type: firstPacking,
+          packet_size_kg: firstPacking
+            ? getPackingSizeKg(selected, firstPacking)
+            : 0,
+        };
+      })
+    );
+  }
+
+  function handleSelectPacking(index: number, packingLabel: string) {
+    setItems((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== index) return row;
+        const selected = row.product_id
+          ? productMap.get(row.product_id)
+          : undefined;
+        return {
+          ...row,
+          packing_type: packingLabel,
+          packet_size_kg: packingLabel
+            ? getPackingSizeKg(selected, packingLabel)
+            : 0,
         };
       })
     );
@@ -206,11 +237,50 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
     );
   }
 
-  const totalPackets = useMemo(
+  const totalKg = useMemo(
     () =>
-      items.reduce((sum, i) => sum + Math.max(0, Math.round(Number(i.qty_packets) || 0)), 0),
-    [items]
+      roundKg(
+        items.reduce(
+          (sum, line) =>
+            sum +
+            computeLineItemKg(
+              {
+                product_id: line.product_id,
+                product_name: line.product_name,
+                hybrid_name: line.product_name,
+                crop: line.crop,
+                packing_type: line.packing_type,
+                packet_size_kg: line.packet_size_kg || undefined,
+                qty_packets: Math.max(0, Math.round(Number(line.qty_packets) || 0)),
+                quantity_packets: Math.max(0, Math.round(Number(line.qty_packets) || 0)),
+                rate: 0,
+                amount: 0,
+              },
+              productMap
+            ),
+          0
+        )
+      ),
+    [items, productMap]
   );
+
+  const advisoryTotalValue = useMemo(() => {
+    let sum = 0;
+    for (const line of items) {
+      const qty = Math.max(0, Math.round(Number(line.qty_packets) || 0));
+      if (qty <= 0 || !line.product_id) continue;
+      const prod = productMap.get(line.product_id);
+      const price = Math.max(0, Number(prod?.price_per_kg ?? 0) || 0);
+      const weightKg =
+        line.packet_size_kg > 0
+          ? line.packet_size_kg
+          : getPackingSizeKg(prod, line.packing_type);
+      if (price > 0 && weightKg > 0) {
+        sum += qty * weightKg * price;
+      }
+    }
+    return Math.round(sum * 100) / 100;
+  }, [items, productMap]);
 
   // Field reps only see and track their own created orders
   const myOrders = useMemo(
@@ -280,12 +350,21 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
 
     const payloadItems: SalesOrderLineItem[] = validDrafts.map((d) => {
       const qty = Math.max(1, Math.round(Number(d.qty_packets) || 0));
+      const prod = productMap.get(d.product_id);
+      const packetSizeKg =
+        d.packet_size_kg > 0
+          ? roundKg(d.packet_size_kg)
+          : getPackingSizeKg(prod, d.packing_type);
+      const lineTotalKg = roundKg(qty * packetSizeKg);
       return {
         product_id: d.product_id,
         product_name: d.product_name,
         hybrid_name: d.product_name,
         crop: d.crop,
         packing_type: d.packing_type,
+        packet_size_kg: packetSizeKg,
+        pack_weight_kg: packetSizeKg,
+        total_kg: lineTotalKg,
         qty_packets: qty,
         quantity_packets: qty,
         rate: 0,
@@ -415,7 +494,8 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
               {placedOrder.order_number}
             </p>
             <p className="mt-2 text-xs text-slate-500">
-              {placedOrder.distributor_name} • {placedOrder.total_packets} pkts
+              {placedOrder.distributor_name} •{" "}
+              {formatKg(computeOrderWeightKg(placedOrder, productMap))}
             </p>
             <div className="mt-5 flex w-full gap-2">
               <button
@@ -730,13 +810,19 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
                             ? "कोई उत्पाद उपलब्ध नहीं"
                             : "No products available"}
                     </option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.product_code ? ` (${p.product_code})` : ""} —{" "}
-                        {p.crop_name}
-                      </option>
-                    ))}
+                    {products.map((p) => {
+                      const pPrice = Number(p.price_per_kg ?? 0) || 0;
+                      return (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.product_code ? ` (${p.product_code})` : ""} —{" "}
+                          {p.crop_name}
+                          {pPrice > 0
+                            ? ` • ₹${pPrice.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/kg`
+                            : ""}
+                        </option>
+                      );
+                    })}
                   </select>
                   {items.length > 1 && (
                     <button
@@ -752,14 +838,48 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
                   )}
                 </div>
 
-                {/* Read-only Crop Metadata */}
-                {selectedProd && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200">
-                      {isHi ? "फसल" : "Crop"}: {selectedProd.crop_name}
-                    </span>
-                  </div>
-                )}
+                {/* Read-only Crop, Pack Size (kg), Total KG & Price Metadata */}
+                {selectedProd && (() => {
+                  const pPrice = Number(selectedProd.price_per_kg ?? 0) || 0;
+                  const weightKg =
+                    line.packet_size_kg > 0
+                      ? line.packet_size_kg
+                      : getPackingSizeKg(selectedProd, line.packing_type);
+                  const qty = Math.max(0, Math.round(Number(line.qty_packets) || 0));
+                  const lineKg = roundKg(qty * weightKg);
+                  const estVal =
+                    pPrice > 0 && lineKg > 0
+                      ? Math.round(lineKg * pPrice * 100) / 100
+                      : 0;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200">
+                        {isHi ? "फसल" : "Crop"}: {selectedProd.crop_name}
+                      </span>
+                      {weightKg > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-sky-900 ring-1 ring-sky-200">
+                          {isHi ? "पैक" : "Pack"}: {weightKg} kg
+                        </span>
+                      )}
+                      {pPrice > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-900 ring-1 ring-emerald-200">
+                          ₹{pPrice.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/kg
+                        </span>
+                      )}
+                      {lineKg > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold tabular-nums text-emerald-950 ring-1 ring-emerald-300">
+                          = {formatKg(lineKg)}
+                        </span>
+                      )}
+                      {estVal > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200">
+                          {isHi ? "अनुमानित मूल्य" : "Est. Value"}: ₹
+                          {estVal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -770,9 +890,7 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
                       required
                       disabled={!selectedProd || packingOptions.length === 0}
                       value={line.packing_type}
-                      onChange={(e) =>
-                        updateLineItem(idx, { packing_type: e.target.value })
-                      }
+                      onChange={(e) => handleSelectPacking(idx, e.target.value)}
                       className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-400"
                     >
                       <option value="">
@@ -831,13 +949,21 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
           className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 outline-none focus:border-emerald-600"
         />
 
-        <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-950">
           <span className="inline-flex items-center gap-1.5">
             <Package className="h-4 w-4 text-emerald-700" />
             <span>
-              {isHi ? "कुल पैकेट" : "Total"}: {totalPackets} pkts
+              {isHi ? "कुल वजन" : "Total"}: {formatKg(totalKg)}
             </span>
           </span>
+          {advisoryTotalValue > 0 && (
+            <span className="text-[11px] font-bold tabular-nums text-emerald-800">
+              {isHi ? "अनुमानित (परामर्श)" : "Est. Value (advisory)"}: ₹
+              {advisoryTotalValue.toLocaleString("en-IN", {
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          )}
         </div>
 
         <button
@@ -929,7 +1055,7 @@ export function SalesOrdersTab({ employee, company, lang }: SalesOrdersTabProps)
 
                   <div className="flex items-center justify-between text-[11px] text-slate-600">
                     <span className="font-bold">
-                      Total: {ord.total_packets || lineItems.reduce((s, li) => s + getLineItemQty(li), 0)} pkts
+                      Total: {formatKg(computeOrderWeightKg(ord, productMap))}
                     </span>
                     {(ord.status === "APPROVED_SENT_TO_STOCK_POINT" ||
                       ord.status === "DISPATCHED") && (

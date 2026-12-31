@@ -213,9 +213,34 @@ export function ProductComplaintModal({
     setSaving(true);
     try {
       const cappedFiles = photoFiles.slice(0, MAX_COMPLAINT_PHOTOS);
-      const compressedBlobs = await Promise.all(
+      const settled = await Promise.allSettled(
         cappedFiles.map((f) => compressPhotoProof(f))
       );
+      const compressedBlobs: Blob[] = [];
+      const failedMsgs: string[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === "fulfilled") {
+          compressedBlobs.push(res.value);
+        } else {
+          const fname = cappedFiles[idx]?.name || `photo #${idx + 1}`;
+          failedMsgs.push(
+            res.reason instanceof Error
+              ? res.reason.message
+              : `Could not decode "${fname}".`
+          );
+        }
+      });
+
+      if (failedMsgs.length > 0 && compressedBlobs.length === 0) {
+        setError(failedMsgs[0]);
+        setSaving(false);
+        return;
+      }
+      if (failedMsgs.length > 0) {
+        setError(
+          `Skipped ${failedMsgs.length} unsupported photo(s): ${failedMsgs[0]}`
+        );
+      }
 
       const basePayload = {
         subdivision,

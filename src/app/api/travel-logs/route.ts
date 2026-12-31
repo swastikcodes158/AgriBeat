@@ -84,10 +84,19 @@ export async function GET(request: NextRequest) {
     const todayOpenLog =
       logs.find(
         (l) =>
-          l.emp_id === empId &&
+          (l.emp_id === empId || l.employee_id === empId) &&
           l.log_date === todayStr &&
           l.status === "open"
       ) ?? null;
+    const todayCompletedLog =
+      !todayOpenLog
+        ? (logs.find(
+            (l) =>
+              (l.emp_id === empId || l.employee_id === empId) &&
+              l.log_date === todayStr &&
+              (l.status === "closed" || l.status === "completed")
+          ) ?? null)
+        : null;
 
     // Enrich employee names for team view
     if (scope === "team" && logs.length > 0) {
@@ -106,11 +115,17 @@ export async function GET(request: NextRequest) {
           employee_role: empMap.get(l.emp_id)?.designation ?? null,
         })),
         todayOpenLog,
+        todayCompletedLog,
         tablesAvailable: true,
       });
     }
 
-    return NextResponse.json({ logs, todayOpenLog, tablesAvailable: true });
+    return NextResponse.json({
+      logs,
+      todayOpenLog,
+      todayCompletedLog,
+      tablesAvailable: true,
+    });
   } catch (err) {
     return NextResponse.json(
       {
@@ -175,7 +190,7 @@ export async function POST(request: NextRequest) {
 
     const supabase = getSupabaseAdminClient();
 
-    // Idempotency dedupe check
+    // Idempotency dedupe check by key
     const existing = await supabase
       .from("travel_logs")
       .select("*")
@@ -187,6 +202,47 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         log: existing.data as TravelLog,
         deduplicated: true,
+      });
+    }
+
+    // Prevent [23505] duplicate key on (company_id, employee_id, log_date)
+    const findExistingForToday = async (): Promise<TravelLog | null> => {
+      const byEmpId = await supabase
+        .from("travel_logs")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("emp_id", empId)
+        .eq("log_date", logDate)
+        .maybeSingle();
+      if (!byEmpId.error && byEmpId.data) return byEmpId.data as TravelLog;
+
+      const byLegacy = await supabase
+        .from("travel_logs")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("employee_id", empId)
+        .eq("log_date", logDate)
+        .maybeSingle();
+      if (!byLegacy.error && byLegacy.data) return byLegacy.data as TravelLog;
+      return null;
+    };
+
+    const existingToday = await findExistingForToday();
+    if (existingToday) {
+      const isClosed =
+        existingToday.status === "closed" ||
+        existingToday.status === "completed";
+      if (!isClosed) {
+        return NextResponse.json({
+          log: existingToday,
+          deduplicated: true,
+          alreadyCheckedIn: true,
+        });
+      }
+      return NextResponse.json({
+        log: existingToday,
+        deduplicated: true,
+        alreadyCompleted: true,
       });
     }
 
@@ -221,6 +277,20 @@ export async function POST(request: NextRequest) {
         .single();
       data = retry.data;
       error = retry.error;
+    }
+
+    // Handle concurrent race [23505] gracefully by returning the existing row for today
+    if (error && String(error.code ?? "") === "23505") {
+      const winner = await findExistingForToday();
+      if (winner) {
+        return NextResponse.json({
+          log: winner,
+          deduplicated: true,
+          alreadyCheckedIn: winner.status === "open",
+          alreadyCompleted:
+            winner.status === "closed" || winner.status === "completed",
+        });
+      }
     }
 
     if (error) {
