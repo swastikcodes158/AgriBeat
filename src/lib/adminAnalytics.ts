@@ -58,7 +58,7 @@ export const getDownlineEmployeeIds = getDownlineIds;
 /**
  * Returns valid reporting managers for an employee:
  * - Excludes self and all descendants (prevents circular reporting loops)
- * - Prioritizes higher-ranking designations in MPSR
+ * - Prioritizes higher-ranking designations in the region
  */
 export function getValidManagersForEmployee(
   target: Employee,

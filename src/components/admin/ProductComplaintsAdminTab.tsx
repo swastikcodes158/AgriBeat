@@ -336,6 +336,13 @@ export function ProductComplaintsAdminTab({
                       <p className="font-mono text-[11px] text-slate-500">
                         Batch: {c.batch_number}
                       </p>
+                      {c.packets_purchased !== undefined &&
+                        c.packets_purchased !== null && (
+                          <p className="text-[10px] font-bold text-rose-800">
+                            Pkts: {c.packets_with_complaint ?? 0} /{" "}
+                            {c.packets_purchased}
+                          </p>
+                        )}
                     </td>
                     <td className="px-3 py-3 text-slate-700">
                       {c.farmer_name && (
@@ -435,6 +442,18 @@ export function ProductComplaintsAdminTab({
                   <p className="mt-0.5 text-slate-900">{reviewing.farmer_name}</p>
                 </div>
               )}
+              {reviewing.packets_purchased !== undefined &&
+                reviewing.packets_purchased !== null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600">
+                      Packets (Complaint / Purchased)
+                    </span>
+                    <span className="font-bold tabular-nums text-rose-800">
+                      {reviewing.packets_with_complaint ?? 0} /{" "}
+                      {reviewing.packets_purchased}
+                    </span>
+                  </div>
+                )}
               {reviewing.distributor_name && (
                 <div>
                   <p className="font-semibold text-slate-600">Distributor</p>

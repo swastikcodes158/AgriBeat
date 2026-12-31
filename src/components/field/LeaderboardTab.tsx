@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Award, Medal, RefreshCw, Trophy } from "lucide-react";
-import { fetchMpsrLeaderboard } from "@/lib/fieldApi";
+import { fetchTeamLeaderboard } from "@/lib/fieldApi";
 import {
   LEADERBOARD_FILTERS,
   matchesLeaderboardFilter,
@@ -33,7 +33,7 @@ export function LeaderboardTab({
     setLoading(true);
     setError(null);
     try {
-      const rows = await fetchMpsrLeaderboard(companyId);
+      const rows = await fetchTeamLeaderboard(companyId);
       setEmployees(rows);
     } catch (err) {
       setError(

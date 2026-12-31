@@ -19,6 +19,7 @@ import { FieldHeader } from "@/components/field/FieldHeader";
 import { KpiDrilldownModal } from "@/components/field/KpiDrilldownModal";
 import { LeaderboardTab } from "@/components/field/LeaderboardTab";
 import { MyBeatTab } from "@/components/field/MyBeatTab";
+import { MyReadingsModal } from "@/components/field/MyReadingsModal";
 import { NewSurveyTab } from "@/components/field/NewSurveyTab";
 import { OdometerWidget } from "@/components/field/OdometerWidget";
 import { OfflineSyncBanner } from "@/components/field/OfflineSyncBanner";
@@ -86,6 +87,7 @@ function FieldAppContent({
   const [drilldownCategory, setDrilldownCategory] =
     useState<DrilldownCategory | null>(null);
   const [showComplaintModal, setShowComplaintModal] = useState(false);
+  const [showReadingsModal, setShowReadingsModal] = useState(false);
   const [showExitModal, setShowExitModal] = useState(false);
 
   const { saveNow: saveFieldScroll } = useScrollPreservation(
@@ -170,9 +172,9 @@ function FieldAppContent({
   );
   const [pointsPulse, setPointsPulse] = useState(false);
 
-  // Assigned villages & cached form_fields (allMpsrVillages kept only for district options in AddVillageModal)
+  // Assigned villages & cached form_fields (allRegionalVillages kept only for district options in AddVillageModal)
   const [assignedVillages, setAssignedVillages] = useState<VillageBeat[]>([]);
-  const [allMpsrVillages, setAllMpsrVillages] = useState<VillageBeat[]>([]);
+  const [allRegionalVillages, setAllRegionalVillages] = useState<VillageBeat[]>([]);
   const [cachedFieldsByActivity, setCachedFieldsByActivity] = useState<
     Record<string, FormField[]>
   >({});
@@ -324,7 +326,7 @@ function FieldAppContent({
 
       if (cached) {
         setAssignedVillages(cached.assignedVillages);
-        setAllMpsrVillages(cached.allMpsrVillages);
+        setAllRegionalVillages(cached.allRegionalVillages);
         setCachedFieldsByActivity(cached.formFieldsByActivity);
         setVillagesLoading(false);
       }
@@ -350,7 +352,7 @@ function FieldAppContent({
           const normalizedFarmers = farmers.map(normalizeFarmerRow);
           const normalizedRetailers = retailers.map(normalizeRetailerRow);
           setAssignedVillages(assigned);
-          setAllMpsrVillages(all);
+          setAllRegionalVillages(all);
           setCachedFieldsByActivity(formFieldsByActivity);
 
           saveCachedDirectory({
@@ -358,7 +360,7 @@ function FieldAppContent({
             empId: employee.id,
             updatedAt: new Date().toISOString(),
             assignedVillages: assigned,
-            allMpsrVillages: all,
+            allRegionalVillages: all,
             farmers: normalizedFarmers,
             retailers: normalizedRetailers,
             formFieldsByActivity,
@@ -413,7 +415,7 @@ function FieldAppContent({
     setAssignedVillages((prev) =>
       prev.some((v) => v.id === taggedVillage.id) ? prev : [...prev, taggedVillage]
     );
-    setAllMpsrVillages((prev) =>
+    setAllRegionalVillages((prev) =>
       prev.some((v) => v.id === taggedVillage.id) ? prev : [...prev, taggedVillage]
     );
     const cached = loadCachedDirectory(company.id, employee.id);
@@ -424,9 +426,9 @@ function FieldAppContent({
         assignedVillages: cached.assignedVillages.some((v) => v.id === taggedVillage.id)
           ? cached.assignedVillages
           : [...cached.assignedVillages, taggedVillage],
-        allMpsrVillages: cached.allMpsrVillages.some((v) => v.id === taggedVillage.id)
-          ? cached.allMpsrVillages
-          : [...cached.allMpsrVillages, taggedVillage],
+        allRegionalVillages: cached.allRegionalVillages.some((v) => v.id === taggedVillage.id)
+          ? cached.allRegionalVillages
+          : [...cached.allRegionalVillages, taggedVillage],
       });
     }
     if (potentials.scope === "retailer") {
@@ -540,6 +542,7 @@ function FieldAppContent({
             onStartSurveyInVillage={handleStartSurveyInVillage}
             onOpenDrilldown={(category) => setDrilldownCategory(category)}
             onOpenComplaint={() => setShowComplaintModal(true)}
+            onOpenReadings={() => setShowReadingsModal(true)}
           />
           </PageTransition>
         )}
@@ -612,7 +615,7 @@ function FieldAppContent({
               setAssignedVillages((prev) =>
                 prev.map((v) => (v.id === updated.id ? updated : v))
               );
-              setAllMpsrVillages((prev) =>
+              setAllRegionalVillages((prev) =>
                 prev.map((v) => (v.id === updated.id ? updated : v))
               );
               handleShowToast({
@@ -691,7 +694,7 @@ function FieldAppContent({
         <AddVillageModal
           companyId={company.id}
           empId={employee.id}
-          existingVillages={allMpsrVillages}
+          existingVillages={allRegionalVillages}
           scope={addVillageScope}
           lang={lang}
           onClose={() => setShowAddVillageModal(false)}
@@ -744,6 +747,13 @@ function FieldAppContent({
         lang={lang}
         onClose={() => setShowComplaintModal(false)}
         onPendingChanged={refreshPendingCount}
+      />
+
+      <MyReadingsModal
+        open={showReadingsModal}
+        empId={employee.id}
+        lang={lang}
+        onClose={() => setShowReadingsModal(false)}
       />
 
       <ConsentOnboardingModal

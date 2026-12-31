@@ -202,6 +202,12 @@ export function NewSurveyTab({
   const [place, setPlace] = useState("");
   const [retailerRabiPotential, setRetailerRabiPotential] = useState("");
   const [retailerKharifPotential, setRetailerKharifPotential] = useState("");
+  const [retailerCropPotentials, setRetailerCropPotentials] = useState<
+    Array<{ id: string; crop: string; kg: string }>
+  >([]);
+  const [demoCropPackets, setDemoCropPackets] = useState<
+    Array<{ id: string; crop: string; packets: string }>
+  >([{ id: "corn-default", crop: "Corn", packets: "" }]);
 
   // Sync newly entered Retailer potentials returned from AddVillageModal (scope='retailer')
   useEffect(() => {
@@ -695,6 +701,12 @@ export function NewSurveyTab({
       const parsedAcres = totalAcres.trim() === "" ? null : Number(totalAcres);
       const parsedKh26 = Math.max(0, Number(kh26Pkts) || 0);
       const parsedKh27 = Math.max(0, Number(kh27PlannedPkts) || 0);
+      const cropPacketsClean = demoCropPackets
+        .map((c) => ({
+          crop: c.crop.trim(),
+          packets: Math.max(0, Math.round(Number(c.packets) || 0)),
+        }))
+        .filter((c) => c.crop.length > 0 && c.packets > 0);
       const finalIsUserFarmer = isLgUser || parsedKh26 > 0;
       const finalUserStatus = finalIsUserFarmer ? "User Farmer" : "New Farmer";
 
@@ -719,6 +731,7 @@ export function NewSurveyTab({
         kh27_planned_pkts: parsedKh27,
         user_status: finalUserStatus,
         is_lg_user: finalIsUserFarmer,
+        ...(cropPacketsClean.length > 0 ? { crop_packets: cropPacketsClean } : {}),
         ...(activeFarmerSegment ? { farmer_segment: activeFarmerSegment } : {}),
       };
 
@@ -873,6 +886,12 @@ export function NewSurveyTab({
       // KH26 is now unlocked for all farmers!
       const parsedKh26 = Math.max(0, Number(kh26Pkts) || 0);
       const parsedKh27 = Math.max(0, Number(kh27PlannedPkts) || 0);
+      const cropPacketsClean = demoCropPackets
+        .map((c) => ({
+          crop: c.crop.trim(),
+          packets: Math.max(0, Math.round(Number(c.packets) || 0)),
+        }))
+        .filter((c) => c.crop.length > 0 && c.packets > 0);
       const finalIsUserFarmer = isLgUser || parsedKh26 > 0;
       const finalUserStatus = finalIsUserFarmer ? "User Farmer" : "New Farmer";
 
@@ -896,6 +915,9 @@ export function NewSurveyTab({
       responsesPayload.kh27_planned_pkts = parsedKh27;
       responsesPayload.user_status = finalUserStatus;
       responsesPayload.is_lg_user = finalIsUserFarmer;
+      if (cropPacketsClean.length > 0) {
+        responsesPayload.crop_packets = cropPacketsClean;
+      }
       if (activeFarmerSegment) {
         responsesPayload.farmer_segment = activeFarmerSegment;
       }
@@ -928,6 +950,15 @@ export function NewSurveyTab({
       subjectMobile = mobile;
       subType = retailerSubType;
       finalHybridName = dynamicHybrid;
+      const cleanRetCrops = retailerCropPotentials
+        .map((c) => ({
+          crop: c.crop.trim(),
+          kg: Math.max(0, Number(c.kg) || 0),
+        }))
+        .filter((c) => c.crop.length > 0);
+      if (cleanRetCrops.length > 0) {
+        responsesPayload.crop_potentials = cleanRetCrops;
+      }
       responsesPayload.retailer_survey_type = retailerSubType;
       if (safeRabi !== null) responsesPayload.rabi_potential_kg = safeRabi;
       if (safeKharif !== null) responsesPayload.kharif_potential_kg = safeKharif;
@@ -1571,13 +1602,13 @@ export function NewSurveyTab({
               />
             </div>
 
-            {/* KH26 Pkts — unlocked for ALL farmers */}
+            {/* Individual Crop Packets + Add Other Crop Repeater (Item #10) */}
             <div>
               <label
                 htmlFor="farmer-kh26"
                 className="mb-1 block truncate text-[11px] font-semibold text-slate-700"
               >
-                {t(lang, "kh26Pkts")}
+                {lang === "hi" ? "फ़सल पैकेट" : "Crop Packets"}
               </label>
               <input
                 id="farmer-kh26"
@@ -1598,6 +1629,83 @@ export function NewSurveyTab({
                 }`}
               />
             </div>
+          </div>
+
+          {/* Individual Crop Packets + Add Other Crop Repeater (Item #10) */}
+          <div className="space-y-2 border-t border-slate-100 pt-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700">
+                {lang === "hi"
+                  ? "फसल-वार पैकेट विवरण"
+                  : "Individual Crop Packets"}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setDemoCropPackets((prev) => [
+                    ...prev,
+                    {
+                      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      crop: "",
+                      packets: "",
+                    },
+                  ])
+                }
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                + {lang === "hi" ? "अन्य फसल जोड़ें" : "Add Other Crop"}
+              </button>
+            </div>
+            {demoCropPackets.map((row) => (
+              <div key={row.id} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={row.crop}
+                  onChange={(e) =>
+                    setDemoCropPackets((prev) =>
+                      prev.map((r) =>
+                        r.id === row.id ? { ...r, crop: e.target.value } : r
+                      )
+                    )
+                  }
+                  placeholder={lang === "hi" ? "फसल नाम" : "Crop (e.g. Corn)"}
+                  className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-emerald-600"
+                />
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step="1"
+                  value={row.packets}
+                  onKeyDown={blockNegativeKeyDown}
+                  onChange={(e) =>
+                    setDemoCropPackets((prev) =>
+                      prev.map((r) =>
+                        r.id === row.id
+                          ? { ...r, packets: clampNonNegativeString(e.target.value) }
+                          : r
+                      )
+                    )
+                  }
+                  placeholder={lang === "hi" ? "पैकेट" : "Pkts"}
+                  className="min-h-[38px] w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold outline-none focus:border-emerald-600"
+                />
+                {demoCropPackets.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDemoCropPackets((prev) =>
+                        prev.filter((r) => r.id !== row.id)
+                      )
+                    }
+                    aria-label="Remove crop"
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-2 text-[10px] font-bold text-rose-700"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         </section>
       ) : mode === "retailer" && scanState !== "idle" ? (
@@ -1681,64 +1789,89 @@ export function NewSurveyTab({
             />
           </div>
 
-          {/* Retailer Rabi & Kharif Potential (in KG) */}
-          <div className="grid grid-cols-2 gap-2 pt-0.5">
-            <div>
-              <label
-                htmlFor="retailer-rabi-potential"
-                className="mb-1 block text-[10px] font-bold leading-tight text-slate-700"
+          {/* Dynamic Custom Individual Crop Potential List (Item #8) */}
+          <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-emerald-950">
+                {lang === "hi"
+                  ? "फसल-वार रिटेलर क्षमता (किलो में)"
+                  : "Retailer Crop Potential (in kg)"}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setRetailerCropPotentials((prev) => [
+                    ...prev,
+                    {
+                      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      crop: "",
+                      kg: "",
+                    },
+                  ])
+                }
+                className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-800"
               >
-                {t(lang, "retailerRabiPotentialLabel")}
-              </label>
-              <input
-                id="retailer-rabi-potential"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={retailerRabiPotential}
-                onKeyDown={blockNegativeKeyDown}
-                onChange={(e) =>
-                  setRetailerRabiPotential(clampNonNegativeString(e.target.value))
-                }
-                onBlur={() =>
-                  setRetailerRabiPotential(
-                    clampNonNegativeString(retailerRabiPotential)
-                  )
-                }
-                placeholder="e.g. 500"
-                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-              />
+                + {lang === "hi" ? "फसल जोड़ें" : "Add Crop"}
+              </button>
             </div>
-            <div>
-              <label
-                htmlFor="retailer-kharif-potential"
-                className="mb-1 block text-[10px] font-bold leading-tight text-slate-700"
-              >
-                {t(lang, "retailerKharifPotentialLabel")}
-              </label>
-              <input
-                id="retailer-kharif-potential"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={retailerKharifPotential}
-                onKeyDown={blockNegativeKeyDown}
-                onChange={(e) =>
-                  setRetailerKharifPotential(
-                    clampNonNegativeString(e.target.value)
-                  )
-                }
-                onBlur={() =>
-                  setRetailerKharifPotential(
-                    clampNonNegativeString(retailerKharifPotential)
-                  )
-                }
-                placeholder="e.g. 1200"
-                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-              />
-            </div>
+            {retailerCropPotentials.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                {lang === "hi"
+                  ? "व्यक्तिगत फसल क्षमता जोड़ने के लिए '+ फसल जोड़ें' दबाएं।"
+                  : "Tap '+ Add Crop' to add individual crop potentials."}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {retailerCropPotentials.map((row) => (
+                  <div key={row.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={row.crop}
+                      onChange={(e) =>
+                        setRetailerCropPotentials((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? { ...r, crop: e.target.value } : r
+                          )
+                        )
+                      }
+                      placeholder={lang === "hi" ? "फसल (उदा. मक्का)" : "Crop (e.g. Corn)"}
+                      className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-emerald-600"
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      value={row.kg}
+                      onKeyDown={blockNegativeKeyDown}
+                      onChange={(e) =>
+                        setRetailerCropPotentials((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id
+                              ? { ...r, kg: clampNonNegativeString(e.target.value) }
+                              : r
+                          )
+                        )
+                      }
+                      placeholder="kg"
+                      className="min-h-[38px] w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRetailerCropPotentials((prev) =>
+                          prev.filter((r) => r.id !== row.id)
+                        )
+                      }
+                      aria-label="Remove crop"
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-2 text-[10px] font-bold text-rose-700"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       ) : null}

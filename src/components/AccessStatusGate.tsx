@@ -11,8 +11,6 @@ import {
 } from "lucide-react";
 import type { Employee } from "@/types/database";
 import {
-  formatDate,
-  formatEmploymentType,
   formatMobile,
   getStatusBadgeClasses,
   normalizeAccessStatus,
@@ -149,18 +147,8 @@ export function AccessStatusGate({
           </div>
           <div className="flex items-center justify-between px-4 py-2.5">
             <dt className="text-slate-500">Employment Type</dt>
-            <dd className="font-medium text-slate-900">
-              {formatEmploymentType(employee.employment_type)}
-            </dd>
+            <dd className="font-medium text-slate-900">Permanent</dd>
           </div>
-          {employee.access_expires_at && (
-            <div className="flex items-center justify-between px-4 py-2.5">
-              <dt className="text-slate-500">Access Expiry</dt>
-              <dd className="font-medium text-slate-900">
-                {formatDate(employee.access_expires_at)}
-              </dd>
-            </div>
-          )}
         </dl>
 
         {rpcWarning && (

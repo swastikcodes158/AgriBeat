@@ -2,10 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, UserPlus } from "lucide-react";
-import {
-  EMPLOYMENT_TYPE_OPTIONS,
-  SELF_REGISTER_DESIGNATIONS,
-} from "@/lib/constants";
+import { SELF_REGISTER_DESIGNATIONS } from "@/lib/constants";
 import {
   MIN_PASSWORD_LENGTH,
   registerEmployeeWithPassword,
@@ -26,9 +23,6 @@ export function SelfRegisterForm({
   const [mobile, setMobile] = useState("");
   const [designation, setDesignation] = useState<string>(
     SELF_REGISTER_DESIGNATIONS[0].value
-  );
-  const [employmentType, setEmploymentType] = useState<string>(
-    EMPLOYMENT_TYPE_OPTIONS[1].value
   );
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -69,7 +63,7 @@ export function SelfRegisterForm({
       name,
       mobile,
       designation,
-      employment_type: employmentType,
+      employment_type: "permanent",
       password,
     });
     setSubmitting(false);
@@ -148,43 +142,8 @@ export function SelfRegisterForm({
         </select>
       </div>
 
-      <div>
-        <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-          Employment Type
-        </span>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {EMPLOYMENT_TYPE_OPTIONS.map((opt) => {
-            const selected = employmentType === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setEmploymentType(opt.value)}
-                className={`rounded-xl border p-3 text-left transition ${
-                  selected
-                    ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600"
-                    : "border-slate-200 bg-white hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-900">
-                    {opt.label}
-                  </span>
-                  <span
-                    className={`h-3.5 w-3.5 rounded-full border-2 ${
-                      selected
-                        ? "border-emerald-700 bg-emerald-700"
-                        : "border-slate-300"
-                    }`}
-                  />
-                </div>
-                <p className="mt-1 text-[11px] leading-snug text-slate-500">
-                  {opt.description}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+        Employment Type: <strong>Permanent</strong> (all employee accounts are permanent).
       </div>
 
       {/* Password + Confirm Password */}

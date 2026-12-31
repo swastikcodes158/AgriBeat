@@ -52,6 +52,7 @@ import { EmployeePerformanceTab } from "@/components/admin/EmployeePerformanceTa
 import { ExcelExportModal } from "@/components/admin/ExcelExportModal";
 import { FormBuilderTab } from "@/components/admin/FormBuilderTab";
 import { ManageHierarchyModal } from "@/components/admin/ManageHierarchyModal";
+import { PresaPosaAttendeesTab } from "@/components/admin/PresaPosaAttendeesTab";
 import { ProductComplaintsAdminTab } from "@/components/admin/ProductComplaintsAdminTab";
 import { ProductsAdminTab } from "@/components/admin/ProductsAdminTab";
 import { SalesOrdersAdminTab } from "@/components/admin/SalesOrdersAdminTab";
@@ -63,7 +64,7 @@ import {
   computeAdminAnalytics,
   getDownlineEmployeeIds,
 } from "@/lib/adminAnalytics";
-import { MPSR_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
+import { REGIONAL_DISTRICTS, type DateFilter } from "@/lib/adminConstants";
 import { canUserEditHierarchy } from "@/lib/hierarchyPermissions";
 import { normalizeFarmerRow, normalizeRetailerRow } from "@/lib/rowNormalizers";
 import type { Company, Employee } from "@/types/database";
@@ -75,6 +76,7 @@ type AdminTab =
   | "products"
   | "complaints"
   | "travel_logs"
+  | "presa_posa_attendees"
   | "employee_performance"
   | "directory"
   | "access"
@@ -123,7 +125,7 @@ function AdminDashboardContent({
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   // Authoritative permissions from server dataset (with safe client fallback before load).
-  // Grants full tab & editor access to Business Head, South-West Business Head, MPSR Head,
+  // Grants full tab & editor access to Business Head, Regional Business Head,
   // Zonal Head, and any custom position with can_edit_hierarchy === true.
   const currentPositionObj =
     dataset?.permissions?.currentPositionId && dataset?.positions
@@ -164,6 +166,7 @@ function AdminDashboardContent({
   const moreTabIds = useMemo<AdminTab[]>(
     () => [
       "employee_performance",
+      "presa_posa_attendees",
       "complaints",
       "travel_logs",
       "directory",
@@ -278,7 +281,7 @@ function AdminDashboardContent({
 
   // District options derived strictly from scoped downline villages
   const districtOptions = useMemo(() => {
-    const seen = new Set<string>(MPSR_DISTRICTS);
+    const seen = new Set<string>(REGIONAL_DISTRICTS);
     for (const v of scopedVillages) {
       const dist = v.district?.trim();
       if (dist) seen.add(dist);
@@ -458,7 +461,9 @@ function AdminDashboardContent({
                   <span>
                     {safeActiveTab === "employee_performance"
                       ? "Employee Performance"
-                      : safeActiveTab === "complaints"
+                      : safeActiveTab === "presa_posa_attendees"
+                        ? "PRESA / POSA Attendees"
+                        : safeActiveTab === "complaints"
                         ? "Product Complaints"
                         : safeActiveTab === "travel_logs"
                           ? "Team Travel Logs"
@@ -486,6 +491,16 @@ function AdminDashboardContent({
                   onSelect: () => {
                     saveAdminScroll();
                     setActiveTab("employee_performance");
+                  },
+                },
+                {
+                  id: "presa_posa_attendees",
+                  label: "PRESA / POSA Attendees",
+                  icon: <Users className="h-4 w-4 text-amber-700" />,
+                  active: safeActiveTab === "presa_posa_attendees",
+                  onSelect: () => {
+                    saveAdminScroll();
+                    setActiveTab("presa_posa_attendees");
                   },
                 },
                 {
@@ -737,6 +752,12 @@ function AdminDashboardContent({
             allEmployees={dataset?.employees ?? []}
             villages={scopedVillages}
             activities={scopedActivities}
+            loading={loading}
+          />
+        ) : safeActiveTab === "presa_posa_attendees" ? (
+          <PresaPosaAttendeesTab
+            activities={scopedActivities}
+            villages={scopedVillages}
             loading={loading}
           />
         ) : safeActiveTab === "complaints" ? (

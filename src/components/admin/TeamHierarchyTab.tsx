@@ -22,12 +22,11 @@ import {
   getDownlineEmployeeIds,
   type OrgTreeNode,
 } from "@/lib/adminAnalytics";
-import { getTempDaysLeft } from "@/lib/adminConstants";
 import {
   getEmployeePositionLabel,
   getPositionBadgeClasses,
 } from "@/lib/hierarchyPermissions";
-import { getStatusBadgeClasses, normalizeAccessStatus } from "@/lib/routing";
+import { getStatusBadgeClasses } from "@/lib/routing";
 import type {
   Activity,
   CompanyPosition,
@@ -49,16 +48,7 @@ interface TeamHierarchyTabProps {
 }
 
 function AccessBadge({ employee }: { employee: Employee }) {
-  const status = normalizeAccessStatus(employee.access_status);
-  const isTemp = String(employee.employment_type ?? "")
-    .toLowerCase()
-    .includes("temp");
-  const daysLeft = isTemp ? getTempDaysLeft(employee.access_expires_at) : null;
-
-  let label = employee.access_status || "unknown";
-  if (status === "active" && isTemp && daysLeft !== null) {
-    label = daysLeft >= 0 ? `Temp • ${daysLeft}d left` : "Temp • Expired";
-  }
+  const label = employee.access_status || "unknown";
 
   return (
     <span

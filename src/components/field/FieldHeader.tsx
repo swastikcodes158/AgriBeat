@@ -3,14 +3,12 @@
 import Link from "next/link";
 import {
   Award,
-  Clock,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Pencil,
   Sprout,
 } from "lucide-react";
-import { getTempDaysLeft } from "@/lib/adminConstants";
 import { t, type Lang } from "@/lib/i18n";
 import { canAccessAdminDashboard } from "@/lib/routing";
 import type { Employee } from "@/types/database";
@@ -132,21 +130,6 @@ export function FieldHeader({
                 <Pencil className="h-2.5 w-2.5" />
                 <span>{lang === "hi" ? "नाम बदलें" : "Edit Name"}</span>
               </button>
-              {(() => {
-                const isTemp = String(employee.employment_type ?? "")
-                  .toLowerCase()
-                  .includes("temp");
-                const daysLeft = isTemp
-                  ? getTempDaysLeft(employee.access_expires_at)
-                  : null;
-                if (!isTemp || daysLeft === null) return null;
-                return (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-300/95 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-950">
-                    <Clock className="h-2.5 w-2.5" />
-                    {daysLeft >= 0 ? `Temp • ${daysLeft}d` : "Expired"}
-                  </span>
-                );
-              })()}
             </div>
             <p className="mt-0.5 flex flex-wrap items-center gap-1 truncate text-[11px] font-medium text-emerald-100/95">
               <span className="rounded bg-white/15 px-1.5 py-0 text-[10px] font-bold text-white">

@@ -10,6 +10,8 @@ import {
 import { t, type Lang } from "@/lib/i18n";
 import { normalizeVillageMatchKey } from "@/lib/rowNormalizers";
 import { loadCachedDirectory } from "@/lib/offlineCache";
+import { formatDate } from "@/lib/routing";
+import { getVillagePotentialSummary } from "@/lib/villagePotentials";
 import { StagedModal } from "@/components/ui/StagedModal";
 import type { Farmer, Retailer, VillageBeat } from "@/types/database";
 
@@ -250,31 +252,69 @@ export function VillageDataModal({
                 </div>
               </section>
 
-              {/* Village Corn Potential Strip (Rabi & Kharif KG) */}
-              <section className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-center">
-                  <p className="truncate text-[10px] font-bold text-amber-800">
-                    {t(lang, "rabiPotentialShort")} (KG)
-                  </p>
-                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-950">
-                    {Number(village.rabi_corn_potential_kg ?? 0).toLocaleString(
-                      "en-IN"
-                    )}{" "}
-                    <span className="text-[10px] font-semibold">kg</span>
-                  </p>
-                </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-center">
-                  <p className="truncate text-[10px] font-bold text-emerald-800">
-                    {t(lang, "kharifPotentialShort")} (KG)
-                  </p>
-                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-emerald-950">
-                    {Number(
-                      village.kharif_corn_potential_kg ?? 0
-                    ).toLocaleString("en-IN")}{" "}
-                    <span className="text-[10px] font-semibold">kg</span>
-                  </p>
-                </div>
-              </section>
+              {/* Village Crop Potentials (Corn, Bajra & Custom), Coordinates, Last Visit */}
+              {(() => {
+                const pot = getVillagePotentialSummary(village);
+                const latestVisit = farmers
+                  .map((f) => f.last_visited_at)
+                  .filter((d): d is string => Boolean(d))
+                  .sort((a, b) => b.localeCompare(a))[0];
+                const hasCoords =
+                  typeof village.lat === "number" &&
+                  typeof village.lng === "number";
+                return (
+                  <section className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-center">
+                        <p className="truncate text-[10px] font-bold text-emerald-800">
+                          {lang === "hi" ? "मक्का क्षमता" : "Corn Potential"}
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-emerald-950">
+                          {pot.cornKg.toLocaleString("en-IN")}{" "}
+                          <span className="text-[10px] font-semibold">kg</span>
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-center">
+                        <p className="truncate text-[10px] font-bold text-amber-800">
+                          {lang === "hi" ? "बाजरा क्षमता" : "Bajra Potential"}
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-950">
+                          {pot.bajraKg.toLocaleString("en-IN")}{" "}
+                          <span className="text-[10px] font-semibold">kg</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {pot.custom.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {pot.custom.map((c) => (
+                          <span
+                            key={c.key}
+                            className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700"
+                          >
+                            {c.label}: {c.kg.toLocaleString("en-IN")} kg
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                      <span className="font-mono">
+                        GPS:{" "}
+                        {hasCoords
+                          ? `${Number(village.lat).toFixed(4)}, ${Number(village.lng).toFixed(4)}`
+                          : "—"}
+                      </span>
+                      <span>
+                        {lang === "hi" ? "आख़िरी विज़िट:" : "Last Visit:"}{" "}
+                        <strong>
+                          {latestVisit ? formatDate(latestVisit) : "—"}
+                        </strong>
+                      </span>
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Key Village Metrics */}
               <section className="grid grid-cols-2 gap-2">

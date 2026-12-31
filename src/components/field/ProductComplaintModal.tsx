@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertOctagon, Camera, Loader2, X } from "lucide-react";
+import { AlertOctagon, Camera, Loader2, Trash2, X } from "lucide-react";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import { generateIdempotencyKey } from "@/lib/idempotency";
 import { isLikelyNetworkError } from "@/lib/offlineCache";
 import { idbEnqueueSubmission } from "@/lib/offlineDb";
+import {
+  blockNegativeKeyDown,
+  clampNonNegativeString,
+} from "@/lib/numberInput";
 import { compressPhotoProof } from "@/lib/photoCompress";
 import {
   fetchAssignedFieldDistributors,
@@ -19,6 +23,8 @@ import type {
   Distributor,
   Product,
 } from "@/types/database";
+
+const MAX_COMPLAINT_PHOTOS = 10;
 
 const COMPLAINT_SUBDIVISIONS: Array<{
   value: ComplaintSubdivision;
@@ -60,11 +66,13 @@ export function ProductComplaintModal({
   const [productId, setProductId] = useState("");
   const [productName, setProductName] = useState("");
   const [batchNumber, setBatchNumber] = useState("");
+  const [packetsPurchased, setPacketsPurchased] = useState("");
+  const [packetsWithComplaint, setPacketsWithComplaint] = useState("");
   const [farmerName, setFarmerName] = useState("");
   const [distributorId, setDistributorId] = useState("");
   const [distributorName, setDistributorName] = useState("");
   const [remarks, setRemarks] = useState("");
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [idempKey, setIdempKey] = useState(generateIdempotencyKey);
   const [saving, setSaving] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
@@ -106,14 +114,32 @@ export function ProductComplaintModal({
     setProductId("");
     setProductName("");
     setBatchNumber("");
+    setPacketsPurchased("");
+    setPacketsWithComplaint("");
     setFarmerName("");
     setDistributorId("");
     setDistributorName("");
     setRemarks("");
-    setPhotoFile(null);
+    setPhotoFiles([]);
     setIdempKey(generateIdempotencyKey());
     setSubmittedRef(null);
     setError(null);
+  }
+
+  function handleAddPhotos(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const incoming = Array.from(fileList);
+    setPhotoFiles((prev) => {
+      const combined = [...prev, ...incoming].slice(0, MAX_COMPLAINT_PHOTOS);
+      if (prev.length + incoming.length > MAX_COMPLAINT_PHOTOS) {
+        setError(
+          isHi
+            ? `अधिकतम ${MAX_COMPLAINT_PHOTOS} फ़ोटो ही जोड़े जा सकते हैं।`
+            : `Maximum ${MAX_COMPLAINT_PHOTOS} photos allowed per complaint.`
+        );
+      }
+      return combined;
+    });
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -139,6 +165,32 @@ export function ProductComplaintModal({
       return;
     }
 
+    const parsedPurchased = Number(packetsPurchased);
+    const parsedComplaint = Number(packetsWithComplaint);
+    if (
+      packetsPurchased.trim() === "" ||
+      !Number.isFinite(parsedPurchased) ||
+      parsedPurchased < 0 ||
+      packetsWithComplaint.trim() === "" ||
+      !Number.isFinite(parsedComplaint) ||
+      parsedComplaint < 0
+    ) {
+      setError(
+        isHi
+          ? "कृपया खरीदे गए पैकेट और शिकायत वाले पैकेट की संख्या दर्ज करें।"
+          : "Please enter Number of Packets Purchased and Number of Packets Having Complaint."
+      );
+      return;
+    }
+    if (parsedComplaint > parsedPurchased) {
+      setError(
+        isHi
+          ? "शिकायत वाले पैकेट खरीदे गए पैकेट से अधिक नहीं हो सकते।"
+          : "Number of packets having complaint cannot exceed purchased packets."
+      );
+      return;
+    }
+
     const finalFarmerName = farmerName.trim();
     if (finalFarmerName.length < 2) {
       setError(
@@ -160,15 +212,19 @@ export function ProductComplaintModal({
 
     setSaving(true);
     try {
-      const compressedBlob = photoFile
-        ? await compressPhotoProof(photoFile)
-        : null;
+      const cappedFiles = photoFiles.slice(0, MAX_COMPLAINT_PHOTOS);
+      const compressedBlobs = await Promise.all(
+        cappedFiles.map((f) => compressPhotoProof(f))
+      );
+
       const basePayload = {
         subdivision,
         other_reason: subdivision === "other" ? otherReason.trim() : null,
         product_id: productId || null,
         product_name: finalProductName,
         batch_number: batchNumber.trim(),
+        packets_purchased: Math.round(parsedPurchased),
+        packets_with_complaint: Math.round(parsedComplaint),
         farmer_name: finalFarmerName,
         distributor_id: distributorId || null,
         distributor_name: distributorName.trim() || null,
@@ -185,15 +241,14 @@ export function ProductComplaintModal({
           empId,
           createdAt: new Date().toISOString(),
           payload: basePayload,
-          photos: compressedBlob
-            ? [
-                {
-                  name: "complaint.jpg",
+          photos:
+            compressedBlobs.length > 0
+              ? compressedBlobs.map((blob, i) => ({
+                  name: `complaint-${i + 1}.jpg`,
                   mimeType: "image/jpeg",
-                  blob: compressedBlob,
-                },
-              ]
-            : undefined,
+                  blob,
+                }))
+              : undefined,
           attempts: 0,
         });
         onPendingChanged?.();
@@ -206,9 +261,9 @@ export function ProductComplaintModal({
       }
 
       const photoUrls: string[] = [];
-      if (compressedBlob) {
+      for (let i = 0; i < compressedBlobs.length; i += 1) {
         const fd = new FormData();
-        fd.append("file", compressedBlob, "complaint.jpg");
+        fd.append("file", compressedBlobs[i], `complaint-${i + 1}.jpg`);
         const upRes = await fetchWithTimeout("/api/uploads/activity-photo", {
           method: "POST",
           credentials: "same-origin",
@@ -239,9 +294,10 @@ export function ProductComplaintModal({
     } catch (err) {
       if (isLikelyNetworkError(err)) {
         try {
-          const compressedBlob = photoFile
-            ? await compressPhotoProof(photoFile)
-            : null;
+          const cappedFiles = photoFiles.slice(0, MAX_COMPLAINT_PHOTOS);
+          const compressedBlobs = await Promise.all(
+            cappedFiles.map((f) => compressPhotoProof(f))
+          );
           await idbEnqueueSubmission({
             id: idempKey,
             idempotencyKey: idempKey,
@@ -255,20 +311,21 @@ export function ProductComplaintModal({
               product_id: productId || null,
               product_name: finalProductName,
               batch_number: batchNumber.trim(),
+              packets_purchased: Math.round(parsedPurchased),
+              packets_with_complaint: Math.round(parsedComplaint),
               farmer_name: finalFarmerName,
               distributor_id: distributorId || null,
               distributor_name: distributorName.trim() || null,
               remarks: remarks.trim() || null,
             },
-            photos: compressedBlob
-              ? [
-                  {
-                    name: "complaint.jpg",
+            photos:
+              compressedBlobs.length > 0
+                ? compressedBlobs.map((blob, i) => ({
+                    name: `complaint-${i + 1}.jpg`,
                     mimeType: "image/jpeg",
-                    blob: compressedBlob,
-                  },
-                ]
-              : undefined,
+                    blob,
+                  }))
+                : undefined,
             attempts: 0,
           });
           onPendingChanged?.();
@@ -398,6 +455,54 @@ export function ProductComplaintModal({
             </div>
           )}
 
+          {/* Required Packet Counts (ALL subdivisions) */}
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-rose-200/70 bg-rose-50/40 p-2.5">
+            <div>
+              <label className="mb-1 block text-[10px] font-bold leading-tight text-slate-800">
+                {isHi
+                  ? "खरीदे गए पैकेट की संख्या *"
+                  : "Number of Packets Purchased *"}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                required
+                value={packetsPurchased}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setPacketsPurchased(clampNonNegativeString(e.target.value))
+                }
+                placeholder="0"
+                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-bold outline-none focus:border-rose-600"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold leading-tight text-slate-800">
+                {isHi
+                  ? "शिकायत वाले पैकेट की संख्या *"
+                  : "Number of Packets Having Complaint *"}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                required
+                value={packetsWithComplaint}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setPacketsWithComplaint(
+                    clampNonNegativeString(e.target.value)
+                  )
+                }
+                placeholder="0"
+                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-bold outline-none focus:border-rose-600"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-[11px] font-bold text-slate-700">
@@ -458,7 +563,9 @@ export function ProductComplaintModal({
                 required
                 value={farmerName}
                 onChange={(e) => setFarmerName(e.target.value)}
-                placeholder={isHi ? "किसान का पूरा नाम लिखें" : "Enter farmer full name"}
+                placeholder={
+                  isHi ? "किसान का पूरा नाम लिखें" : "Enter farmer full name"
+                }
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-xs outline-none focus:border-rose-600"
               />
             </div>
@@ -511,23 +618,61 @@ export function ProductComplaintModal({
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
           />
 
-          <label className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-            <Camera className="h-4 w-4 text-rose-700" />
-            <span className="truncate">
-              {photoFile
-                ? photoFile.name
-                : isHi
-                  ? "फोटो प्रमाण जोड़ें (वैकल्पिक)"
-                  : "Attach Photo Proof (Optional)"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
+          {/* Up to 10 Compressed Photo Proofs */}
+          <div className="space-y-2">
+            <label
+              className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed px-3 text-xs font-semibold transition ${
+                photoFiles.length >= MAX_COMPLAINT_PHOTOS
+                  ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Camera className="h-4 w-4 text-rose-700" />
+              <span>
+                {isHi
+                  ? `फ़ोटो जोड़ें (${photoFiles.length}/${MAX_COMPLAINT_PHOTOS})`
+                  : `Attach Photos (${photoFiles.length}/${MAX_COMPLAINT_PHOTOS})`}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={photoFiles.length >= MAX_COMPLAINT_PHOTOS}
+                className="sr-only"
+                onChange={(e) => {
+                  handleAddPhotos(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
+            {photoFiles.length > 0 && (
+              <ul className="space-y-1">
+                {photoFiles.map((f, idx) => (
+                  <li
+                    key={`${f.name}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="truncate font-medium text-slate-700">
+                      #{idx + 1} • {f.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoFiles((prev) =>
+                          prev.filter((_, i) => i !== idx)
+                        )
+                      }
+                      aria-label="Remove photo"
+                      className="rounded p-0.5 text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <button
             type="submit"

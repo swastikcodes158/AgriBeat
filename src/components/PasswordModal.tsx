@@ -19,7 +19,7 @@ import {
   generateEasyStrongPassword,
   setEmployeePassword,
 } from "@/lib/auth";
-import { formatDate, formatMobile } from "@/lib/routing";
+import { formatMobile } from "@/lib/routing";
 import type { Employee } from "@/types/database";
 
 interface PasswordModalProps {
@@ -84,10 +84,7 @@ export function PasswordModal({
   async function handleCopyWhatsApp() {
     const appUrl =
       typeof window !== "undefined" ? window.location.origin : "AgriBeat";
-    const expiryLine = employee.access_expires_at
-      ? `\nValid Till: ${formatDate(employee.access_expires_at)}`
-      : "";
-    const text = `AgriBeat Login Credentials\nName: ${employee.name}\nMobile: ${employee.mobile}\nPassword: ${newPassword}${expiryLine}\nOpen App: ${appUrl}`;
+    const text = `AgriBeat Login Credentials\nName: ${employee.name}\nMobile: ${employee.mobile}\nPassword: ${newPassword}\nOpen App: ${appUrl}`;
 
     try {
       await navigator.clipboard.writeText(text);

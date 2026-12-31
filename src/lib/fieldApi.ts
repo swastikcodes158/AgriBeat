@@ -1182,7 +1182,7 @@ export async function fetchEmployeeTotalPoints(empId: string): Promise<number> {
   return Number(data?.total_points ?? 0);
 }
 
-export async function fetchMpsrLeaderboard(companyId: string): Promise<Employee[]> {
+export async function fetchTeamLeaderboard(companyId: string): Promise<Employee[]> {
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("employees")

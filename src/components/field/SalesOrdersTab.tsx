@@ -66,7 +66,7 @@ function emptyLineDraft(): OrderLineDraft {
     product_name: "",
     crop: "",
     packing_type: "",
-    qty_packets: 10,
+    qty_packets: 0,
   };
 }
 

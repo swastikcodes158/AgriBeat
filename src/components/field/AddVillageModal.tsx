@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { MPSR_DISTRICTS } from "@/lib/adminConstants";
+import { REGIONAL_DISTRICTS } from "@/lib/adminConstants";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import { captureAndVerifyGps } from "@/lib/geo";
 import { t, type Lang } from "@/lib/i18n";
@@ -58,7 +58,7 @@ export function AddVillageModal({
   const isRetailerScope = scope === "retailer";
 
   const districtOptions = useMemo(() => {
-    const set = new Set<string>(MPSR_DISTRICTS);
+    const set = new Set<string>(REGIONAL_DISTRICTS);
     for (const v of existingVillages) {
       const d = v.district?.trim();
       if (d) set.add(d);
@@ -74,7 +74,6 @@ export function AddVillageModal({
   const [villageName, setVillageName] = useState("");
   const [cornPotential, setCornPotential] = useState("");
   const [bajraPotential, setBajraPotential] = useState("");
-  const [othersPotential, setOthersPotential] = useState("");
   const [customRows, setCustomRows] = useState<CustomDraftRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,9 +105,8 @@ export function AddVillageModal({
         : selectedDistrict.trim();
     const finalTehsil = tehsil.trim();
     const finalVillage = villageName.trim();
-    const parsedCorn = Number(cornPotential);
-    const parsedBajra = Number(bajraPotential);
-    const parsedOthers = Number(othersPotential);
+    const parsedCorn = isRetailerScope ? 0 : Number(cornPotential);
+    const parsedBajra = isRetailerScope ? 0 : Number(bajraPotential);
 
     if (finalDistrict.length < 2) {
       setError(
@@ -135,20 +133,18 @@ export function AddVillageModal({
       return;
     }
     if (
-      cornPotential.trim() === "" ||
-      Number.isNaN(parsedCorn) ||
-      parsedCorn < 0 ||
-      bajraPotential.trim() === "" ||
-      Number.isNaN(parsedBajra) ||
-      parsedBajra < 0 ||
-      othersPotential.trim() === "" ||
-      Number.isNaN(parsedOthers) ||
-      parsedOthers < 0
+      !isRetailerScope &&
+      (cornPotential.trim() === "" ||
+        Number.isNaN(parsedCorn) ||
+        parsedCorn < 0 ||
+        bajraPotential.trim() === "" ||
+        Number.isNaN(parsedBajra) ||
+        parsedBajra < 0)
     ) {
       setError(
         isHi
-          ? "कृपया मक्का, बाजरा और अन्य क्षमता (किलो में, 0 या अधिक) दर्ज करें।"
-          : "Please enter valid Corn, Bajra, and Others Potential values (in kg, 0 or more)."
+          ? "कृपया मक्का और बाजरा क्षमता (किलो में, 0 या अधिक) दर्ज करें।"
+          : "Please enter valid Corn and Bajra Potential values (in kg, 0 or more)."
       );
       return;
     }
@@ -186,8 +182,8 @@ export function AddVillageModal({
           village_name: finalVillage,
           corn_potential_kg: parsedCorn,
           bajra_potential_kg: parsedBajra,
-          others_potential_kg: parsedOthers,
-          custom_potentials: customPotentials,
+          others_potential_kg: 0,
+          custom_potentials: isRetailerScope ? [] : customPotentials,
           lat: gps.lat,
           lng: gps.lng,
           scope,
@@ -348,146 +344,123 @@ export function AddVillageModal({
           />
         </div>
 
-        {/* Corn, Bajra & Others Potential (kg) */}
-        <div className="space-y-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3">
-          <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
-            {isHi ? "फसल क्षमता (किलो में)" : "Crop Potential (in kg)"}
-          </p>
+        {/* Corn, Bajra & Custom Potential (kg) — hidden completely for Retailer Village scope */}
+        {!isRetailerScope && (
+          <div className="space-y-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
+              {isHi ? "फसल क्षमता (किलो में)" : "Crop Potential (in kg)"}
+            </p>
 
-          <div>
-            <label
-              htmlFor="add-village-corn"
-              className="mb-1 block text-xs font-bold text-slate-700"
-            >
-              {isHi ? "मक्का क्षमता (किलो) *" : "Corn Potential (kg) *"}
-            </label>
-            <input
-              id="add-village-corn"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={cornPotential}
-              onKeyDown={blockNegativeKeyDown}
-              onChange={(e) =>
-                setCornPotential(clampNonNegativeString(e.target.value))
-              }
-              onBlur={() =>
-                setCornPotential(clampNonNegativeString(cornPotential))
-              }
-              placeholder="e.g. 2500"
-              required
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            />
+            <div>
+              <label
+                htmlFor="add-village-corn"
+                className="mb-1 block text-xs font-bold text-slate-700"
+              >
+                {isHi ? "मक्का क्षमता (किलो) *" : "Corn Potential (kg) *"}
+              </label>
+              <input
+                id="add-village-corn"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={cornPotential}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setCornPotential(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setCornPotential(clampNonNegativeString(cornPotential))
+                }
+                placeholder="e.g. 2500"
+                required
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="add-village-bajra"
+                className="mb-1 block text-xs font-bold text-slate-700"
+              >
+                {isHi ? "बाजरा क्षमता (किलो) *" : "Bajra Potential (kg) *"}
+              </label>
+              <input
+                id="add-village-bajra"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={bajraPotential}
+                onKeyDown={blockNegativeKeyDown}
+                onChange={(e) =>
+                  setBajraPotential(clampNonNegativeString(e.target.value))
+                }
+                onBlur={() =>
+                  setBajraPotential(clampNonNegativeString(bajraPotential))
+                }
+                placeholder="e.g. 800"
+                required
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
+
+            {/* Custom Potential Fields Repeater */}
+            <div className="space-y-2 border-t border-emerald-200/70 pt-2.5">
+              {customRows.map((row) => (
+                <div key={row.id} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={row.label}
+                    onChange={(e) =>
+                      handleUpdateCustomRow(row.id, { label: e.target.value })
+                    }
+                    placeholder={
+                      isHi ? "फसल नाम (उदा. सोयाबीन)" : "Label (e.g. Soybean)"
+                    }
+                    className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    value={row.kg}
+                    onKeyDown={blockNegativeKeyDown}
+                    onChange={(e) =>
+                      handleUpdateCustomRow(row.id, {
+                        kg: clampNonNegativeString(e.target.value),
+                      })
+                    }
+                    placeholder="kg"
+                    className="min-h-[40px] w-24 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCustomRow(row.id)}
+                    aria-label="Remove custom potential field"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={handleAddCustomField}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-400 bg-white px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>
+                  {isHi
+                    ? "कस्टम क्षमता फ़ील्ड जोड़ें"
+                    : "Add Custom Potential Field"}
+                </span>
+              </button>
+            </div>
           </div>
-
-          <div>
-            <label
-              htmlFor="add-village-bajra"
-              className="mb-1 block text-xs font-bold text-slate-700"
-            >
-              {isHi ? "बाजरा क्षमता (किलो) *" : "Bajra Potential (kg) *"}
-            </label>
-            <input
-              id="add-village-bajra"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={bajraPotential}
-              onKeyDown={blockNegativeKeyDown}
-              onChange={(e) =>
-                setBajraPotential(clampNonNegativeString(e.target.value))
-              }
-              onBlur={() =>
-                setBajraPotential(clampNonNegativeString(bajraPotential))
-              }
-              placeholder="e.g. 800"
-              required
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="add-village-others"
-              className="mb-1 block text-xs font-bold text-slate-700"
-            >
-              {isHi ? "अन्य क्षमता (किलो) *" : "Others Potential (kg) *"}
-            </label>
-            <input
-              id="add-village-others"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={othersPotential}
-              onKeyDown={blockNegativeKeyDown}
-              onChange={(e) =>
-                setOthersPotential(clampNonNegativeString(e.target.value))
-              }
-              onBlur={() =>
-                setOthersPotential(clampNonNegativeString(othersPotential))
-              }
-              placeholder="e.g. 500"
-              required
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          {/* Custom Potential Fields Repeater */}
-          <div className="space-y-2 border-t border-emerald-200/70 pt-2.5">
-            {customRows.map((row) => (
-              <div key={row.id} className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={row.label}
-                  onChange={(e) =>
-                    handleUpdateCustomRow(row.id, { label: e.target.value })
-                  }
-                  placeholder={isHi ? "फसल नाम (उदा. सोयाबीन)" : "Label (e.g. Soybean)"}
-                  className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
-                />
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  value={row.kg}
-                  onKeyDown={blockNegativeKeyDown}
-                  onChange={(e) =>
-                    handleUpdateCustomRow(row.id, {
-                      kg: clampNonNegativeString(e.target.value),
-                    })
-                  }
-                  placeholder="kg"
-                  className="min-h-[40px] w-24 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleRemoveCustomRow(row.id)}
-                  aria-label="Remove custom potential field"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-
-            <button
-              type="button"
-              onClick={handleAddCustomField}
-              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-400 bg-white px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>
-                {isHi
-                  ? "कस्टम क्षमता फ़ील्ड जोड़ें"
-                  : "Add Custom Potential Field"}
-              </span>
-            </button>
-          </div>
-        </div>
+        )}
 
         <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
           <LocateFixed className="h-3.5 w-3.5 shrink-0 text-emerald-600" />

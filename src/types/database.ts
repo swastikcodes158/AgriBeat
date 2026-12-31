@@ -162,6 +162,7 @@ export type Retailer = {
   mobile: string;
   firm_name: string;
   place: string | null;
+  crop_potentials?: CustomPotentialEntry[] | null;
   taluka?: string | null;
   distributor?: string | null;
   district?: string | null;
@@ -266,6 +267,8 @@ export type ProductComplaint = {
   product_id: string | null;
   product_name: string;
   batch_number: string;
+  packets_purchased?: number | null;
+  packets_with_complaint?: number | null;
   farmer_id: string | null;
   farmer_name: string | null;
   distributor_id: string | null;
@@ -529,10 +532,6 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
-      expire_temporary_employees: {
-        Args: Record<string, never>;
-        Returns: unknown;
-      };
       login_with_mobile_password: {
         Args: {
           p_mobile: string;

@@ -127,6 +127,8 @@ export async function POST(request: NextRequest) {
       remarks?: unknown;
       photo_urls?: unknown;
       idempotency_key?: unknown;
+      packets_purchased?: unknown;
+      packets_with_complaint?: unknown;
     } | null;
 
     const rawCategory =
@@ -173,6 +175,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const rawPurchased = Number(body?.packets_purchased);
+    const rawComplaintPkts = Number(body?.packets_with_complaint);
+    if (
+      body?.packets_purchased === undefined ||
+      body?.packets_purchased === null ||
+      body?.packets_purchased === "" ||
+      !Number.isFinite(rawPurchased) ||
+      rawPurchased < 0
+    ) {
+      return NextResponse.json(
+        { error: "Number of Packets Purchased is required and must be >= 0." },
+        { status: 400 }
+      );
+    }
+    if (
+      body?.packets_with_complaint === undefined ||
+      body?.packets_with_complaint === null ||
+      body?.packets_with_complaint === "" ||
+      !Number.isFinite(rawComplaintPkts) ||
+      rawComplaintPkts < 0
+    ) {
+      return NextResponse.json(
+        { error: "Number of Packets Having Complaint is required and must be >= 0." },
+        { status: 400 }
+      );
+    }
+    const packetsPurchased = Math.round(rawPurchased);
+    const packetsWithComplaint = Math.round(rawComplaintPkts);
+    if (packetsWithComplaint > packetsPurchased) {
+      return NextResponse.json(
+        { error: "Complaint packets cannot exceed purchased packets." },
+        { status: 400 }
+      );
+    }
+
     const companyId = auth.session.company_id;
     const empId = await resolveAuthenticatedEmployeeId(
       auth.session,
@@ -213,7 +250,7 @@ export async function POST(request: NextRequest) {
     const photoUrls = Array.isArray(body?.photo_urls)
       ? body.photo_urls
           .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
-          .slice(0, 6)
+          .slice(0, 10)
       : [];
 
     const insertPayload: Record<string, unknown> = {
@@ -249,6 +286,8 @@ export async function POST(request: NextRequest) {
           ? body.remarks.trim()
           : null,
       photo_urls: photoUrls,
+      packets_purchased: packetsPurchased,
+      packets_with_complaint: packetsWithComplaint,
       status: "open",
       idempotency_key: idempotencyKey,
     };
@@ -257,6 +296,8 @@ export async function POST(request: NextRequest) {
       "employee_id",
       "complaint_subdivision",
       "complaint_category",
+      "packets_purchased",
+      "packets_with_complaint",
     ];
     let data: ProductComplaint | null = null;
     let error: { code?: string; message?: string } | null = null;

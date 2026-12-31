@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState, type PointerEvent } from "react";
 import {
   Award,
   CheckCircle2,
@@ -16,6 +17,7 @@ export interface ToastPayload {
   gpsVerified: boolean;
   distanceKm: number | null;
   gpsReason: string;
+  accuracyMeters?: number | null;
   syncedCount?: number;
 }
 
@@ -25,7 +27,13 @@ interface SurveyToastProps {
   onDismiss: () => void;
 }
 
+const SWIPE_DISMISS_THRESHOLD = 88;
+
 export function SurveyToast({ toast, lang, onDismiss }: SurveyToastProps) {
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startXRef = useRef<number | null>(null);
+
   if (!toast) return null;
 
   const isPoint = toast.kind === "point";
@@ -43,11 +51,39 @@ export function SurveyToast({ toast, lang, onDismiss }: SurveyToastProps) {
           ? `${t(lang, "toastSyncedPrefix")} ${toast.syncedCount ?? 0} ${t(lang, "toastSyncedSuffix")}`
           : t(lang, "toastSaved");
 
-  const cardClasses = isPoint || isSynced
-    ? "border-emerald-300 bg-emerald-900 text-white"
-    : isDuplicate || isQueued
-      ? "border-amber-300 bg-amber-900 text-white"
-      : "border-slate-600 bg-slate-900 text-white";
+  const cardClasses =
+    isPoint || isSynced
+      ? "border-emerald-300 bg-emerald-900 text-white"
+      : isDuplicate || isQueued
+        ? "border-amber-300 bg-amber-900 text-white"
+        : "border-slate-600 bg-slate-900 text-white";
+
+  function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
+    startXRef.current = e.clientX;
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (!dragging || startXRef.current === null) return;
+    setDragX(e.clientX - startXRef.current);
+  }
+
+  function handlePointerUp() {
+    if (!dragging) return;
+    const absX = Math.abs(dragX);
+    setDragging(false);
+    startXRef.current = null;
+    if (absX >= SWIPE_DISMISS_THRESHOLD) {
+      setDragX(0);
+      onDismiss();
+    } else {
+      // Snap back smoothly
+      setDragX(0);
+    }
+  }
+
+  const opacity = Math.max(0.2, 1 - Math.abs(dragX) / 220);
 
   return (
     <div
@@ -56,7 +92,19 @@ export function SurveyToast({ toast, lang, onDismiss }: SurveyToastProps) {
       className="fixed inset-x-0 top-[118px] z-40 mx-auto max-w-[430px] px-3.5"
     >
       <div
-        className={`flex items-start gap-2.5 rounded-2xl border p-3.5 shadow-xl ${cardClasses}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        style={{
+          transform: `translate3d(${dragX}px, 0, 0)`,
+          opacity,
+          touchAction: "pan-y",
+          transition: dragging
+            ? "none"
+            : "transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 220ms ease",
+        }}
+        className={`flex cursor-grab select-none items-start gap-2.5 rounded-2xl border p-3.5 shadow-xl active:cursor-grabbing ${cardClasses}`}
       >
         <div className="mt-0.5 shrink-0">
           {isPoint ? (
@@ -87,13 +135,22 @@ export function SurveyToast({ toast, lang, onDismiss }: SurveyToastProps) {
                   {toast.distanceKm !== null
                     ? ` (${toast.distanceKm} ${t(lang, "distanceAway")})`
                     : toast.gpsReason === "permission_denied" ||
+                        toast.gpsReason === "timeout" ||
                         toast.gpsReason === "unavailable"
                       ? ` • ${t(lang, "gpsDeniedNote")}`
                       : ""}
                 </span>
               )}
+              {typeof toast.accuracyMeters === "number" && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold">
+                  ±{Math.round(toast.accuracyMeters)}m
+                </span>
+              )}
             </div>
           )}
+          <p className="mt-1 text-[9px] font-medium uppercase tracking-wide opacity-60">
+            {lang === "hi" ? "हटाने के लिए स्वाइप करें" : "Swipe left/right to dismiss"}
+          </p>
         </div>
 
         <button

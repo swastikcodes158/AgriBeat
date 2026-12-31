@@ -1,4 +1,4 @@
-export const MPSR_DISTRICTS = [
+export const REGIONAL_DISTRICTS = [
   "Barwani",
   "Khargone",
   "Betul",
@@ -33,7 +33,6 @@ export const HIGH_VOLUME_DEALER_PLANS = new Set([
 ]);
 
 export const DESIGNATION_OPTIONS = [
-  { value: "FA_TEMP", label: "FA_TEMP — Field Assistant (Temp)", rank: 1 },
   { value: "FA", label: "FA — Field Assistant", rank: 2 },
   { value: "FS", label: "FS — Field Supervisor", rank: 3 },
   { value: "SO_SA", label: "SO_SA — Sales Officer / SA", rank: 4 },
@@ -58,7 +57,6 @@ export function getDesignationRank(designation: string | null | undefined): numb
   if (d === "SO_SA" || d === "SO" || d === "SA") return 4;
   if (d === "FS") return 3;
   if (d === "FA") return 2;
-  if (d === "FA_TEMP" || d.includes("TEMP")) return 1;
   return 1;
 }
 
@@ -70,12 +68,4 @@ export function getDesignationBadgeClasses(designation: string | null | undefine
   if (rank === 3) return "bg-teal-100 text-teal-900 border-teal-200";
   if (rank === 2) return "bg-emerald-100 text-emerald-900 border-emerald-200";
   return "bg-amber-100 text-amber-900 border-amber-200";
-}
-
-export function getTempDaysLeft(expiresAt: string | null | undefined): number | null {
-  if (!expiresAt) return null;
-  const date = new Date(expiresAt);
-  if (Number.isNaN(date.getTime())) return null;
-  const diffMs = date.getTime() - Date.now();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 }

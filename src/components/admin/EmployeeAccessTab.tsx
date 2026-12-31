@@ -21,7 +21,6 @@ import {
   resetEmployeeDeviceLock,
   updateEmployeeAccessStatus,
 } from "@/lib/adminApi";
-import { getTempDaysLeft } from "@/lib/adminConstants";
 import { isSingleDeviceLockEnabled } from "@/lib/deviceLock";
 import {
   getEmployeePositionLabel,
@@ -29,7 +28,6 @@ import {
 } from "@/lib/hierarchyPermissions";
 import {
   formatDate,
-  formatEmploymentType,
   formatMobile,
   getStatusBadgeClasses,
   normalizeAccessStatus,
@@ -287,12 +285,6 @@ export function EmployeeAccessTab({
               ) : (
                 filtered.map((emp) => {
                   const status = normalizeAccessStatus(emp.access_status);
-                  const isTemp = String(emp.employment_type ?? "")
-                    .toLowerCase()
-                    .includes("temp");
-                  const daysLeft = isTemp
-                    ? getTempDaysLeft(emp.access_expires_at)
-                    : null;
                   const canTerminate =
                     canEdit &&
                     emp.id !== currentEmpId &&
@@ -330,17 +322,7 @@ export function EmployeeAccessTab({
                         </span>
                       </td>
                       <td className="px-3 py-3 text-slate-700">
-                        <p className="font-medium">
-                          {formatEmploymentType(emp.employment_type)}
-                        </p>
-                        {emp.access_expires_at && (
-                          <p className="text-[10px] text-slate-500">
-                            {formatDate(emp.access_expires_at)}
-                            {status === "active" && daysLeft !== null
-                              ? ` (${daysLeft}d left)`
-                              : ""}
-                          </p>
-                        )}
+                        <p className="font-medium">Permanent</p>
                       </td>
                       <td className="px-3 py-3">
                         <span

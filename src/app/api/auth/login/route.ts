@@ -85,11 +85,7 @@ export async function POST(request: NextRequest) {
 
     const supabase = getSupabaseServerAuthClient();
 
-    // Run expiry check server-side before evaluating login
-    const expiryRes = await supabase.rpc("expire_temporary_employees");
-    const rpcWarning = expiryRes.error
-      ? `RPC expire_temporary_employees() failed: ${expiryRes.error.message}`
-      : undefined;
+    const rpcWarning: string | undefined = undefined;
 
     // Fetch active company row (neutral demo tenant UUID -> code -> first available tenant)
     let companyData = (
@@ -134,9 +130,23 @@ export async function POST(request: NextRequest) {
     });
 
     if (error) {
+      const errMsg = String(error.message ?? "");
+      // Never leak or block login if a legacy DB login_with_mobile_password body calls missing expire_temporary_employees()
+      if (errMsg.toLowerCase().includes("expire_temporary_employees")) {
+        return clearSessionCookieOnResponse(
+          NextResponse.json(
+            {
+              error:
+                "Database function login_with_mobile_password() still references the removed expire_temporary_employees() function. Run supabase/fix_remove_expire_rpc_call.sql in Supabase SQL Editor and retry.",
+            },
+            { status: 500 }
+          ),
+          secure
+        );
+      }
       return clearSessionCookieOnResponse(
         NextResponse.json(
-          { error: error.message || "RPC error while signing in." },
+          { error: errMsg || "RPC error while signing in." },
           { status: 401 }
         ),
         secure
@@ -162,7 +172,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Refresh full safe columns (never password_hash)
+    // Refresh full safe columns (never password_hash), including permanent-account flags
     let fullEmployee = empPartial as Employee;
     const { data: refreshed } = await supabase
       .from("employees")
@@ -174,24 +184,45 @@ export async function POST(request: NextRequest) {
       fullEmployee = refreshed as Employee;
     }
 
+    // Validate tenant scoping (`company_id`) and permanent-account `is_active` flag
+    const resolvedCompanyId = String(
+      fullEmployee.company_id || companyData.id || ""
+    ).trim();
+    if (!resolvedCompanyId) {
+      return clearSessionCookieOnResponse(
+        NextResponse.json(
+          { error: "Unauthorized: Missing company_id for employee account." },
+          { status: 401 }
+        ),
+        secure
+      );
+    }
+
+    const { data: secRow } = await supabase
+      .from("employees")
+      .select("is_active, session_revoked_at")
+      .eq("id", fullEmployee.id)
+      .eq("company_id", resolvedCompanyId)
+      .maybeSingle();
+
+    if (secRow && (secRow as { is_active?: boolean | null }).is_active === false) {
+      return clearSessionCookieOnResponse(
+        NextResponse.json(
+          { error: "Account has been deactivated." },
+          { status: 401 }
+        ),
+        secure
+      );
+    }
+
     const status = String(fullEmployee.access_status ?? "")
       .trim()
       .toLowerCase();
 
-    // Check expiry timestamp safety
-    const isExpiredByTime = Boolean(
-      fullEmployee.access_expires_at &&
-        !Number.isNaN(new Date(fullEmployee.access_expires_at).getTime()) &&
-        new Date(fullEmployee.access_expires_at).getTime() < Date.now()
-    );
-
-    if (status !== "active" || isExpiredByTime) {
-      const effectiveEmployee = isExpiredByTime
-        ? { ...fullEmployee, access_status: "expired" }
-        : fullEmployee;
+    if (status !== "active") {
       return clearSessionCookieOnResponse(
         NextResponse.json({
-          employee: effectiveEmployee,
+          employee: fullEmployee,
           company: companyData,
           rpcWarning,
           active: false,

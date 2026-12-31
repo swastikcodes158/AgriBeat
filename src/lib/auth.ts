@@ -273,21 +273,6 @@ function evaluateEmployeeAccess(
     };
   }
 
-  // Extra client-side safety check if access_expires_at is already past
-  if (employee.access_expires_at) {
-    const expiresAt = new Date(employee.access_expires_at);
-    if (!Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() < Date.now()) {
-      clearSession();
-      return {
-        kind: "gate",
-        status: "expired",
-        employee: { ...employee, access_status: "expired" },
-        company,
-        rpcWarning,
-      };
-    }
-  }
-
   saveSession(employee);
   saveAuthSnapshot(employee, company);
 
@@ -378,24 +363,16 @@ export async function getActiveCompany(): Promise<Company> {
 }
 
 /**
- * Calls the Supabase RPC `expire_temporary_employees()` before granting access.
+ * No-op: all employees are permanent; temporary expiry RPC has been removed.
  */
 export async function runExpireTemporaryEmployees(): Promise<{
   ok: boolean;
   warning?: string;
 }> {
-  const supabase = getSupabaseClient();
-  const { error } = await supabase.rpc("expire_temporary_employees");
-  if (error) {
-    return {
-      ok: false,
-      warning: `RPC expire_temporary_employees() failed: ${error.message}`,
-    };
-  }
   return { ok: true };
 }
 
-export async function fetchMpsrEmployees(companyId?: string): Promise<{
+export async function fetchRegionalEmployees(companyId?: string): Promise<{
   company: Company;
   employees: Employee[];
 }> {
@@ -663,7 +640,7 @@ export async function verifyStoredSession(): Promise<LoginResult | { kind: "none
 }
 
 /**
- * Registers a new MPSR employee with a password via Supabase RPC `register_employee_with_password`.
+ * Registers a new employee with a password via Supabase RPC `register_employee_with_password`.
  */
 export async function registerEmployeeWithPassword(
   payload: RegisterPayload
@@ -703,7 +680,7 @@ export async function registerEmployeeWithPassword(
         p_name: name,
         p_mobile: mobile,
         p_designation: payload.designation,
-        p_employment_type: payload.employment_type,
+        p_employment_type: "permanent",
         p_region_name: REGION_NAME,
         p_password: password,
       }
@@ -748,7 +725,7 @@ export async function registerEmployeeWithPassword(
         designation: payload.designation,
         region_name: REGION_NAME,
         access_status: "pending",
-        employment_type: payload.employment_type,
+        employment_type: "permanent",
         access_expires_at: null,
         approved_by: null,
         total_points: 0,

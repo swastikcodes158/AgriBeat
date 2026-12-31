@@ -13,11 +13,11 @@ function normTitle(value: string | null | undefined): string {
 }
 
 /**
- * Matches the top 4 leadership slots allowed to operate the Team Hierarchy Editor
+ * Matches the top leadership slots allowed to operate the Team Hierarchy Editor
  * when no explicit custom position row is assigned yet:
  *   1. Business Head
- *   2. South-West Business Head
- *   3. The 2 MPSR Heads (and legacy ZONAL_HEAD / ZH / ZM / ADMIN aliases)
+ *   2. Regional Business Head
+ *   3. Regional / Zonal Heads (and legacy ZONAL_HEAD / ZH / ZM / ADMIN aliases)
  */
 export function isTopLeadershipTitle(title: string | null | undefined): boolean {
   const n = normTitle(title);
@@ -35,7 +35,7 @@ export function isTopLeadershipTitle(title: string | null | undefined): boolean 
     return true;
   }
   if (n.includes("business head")) return true;
-  if (n.includes("mpsr head")) return true;
+  if (n.includes("regional head")) return true;
   if (n.includes("zonal head") || n.includes("zonal")) return true;
   return false;
 }
@@ -76,7 +76,7 @@ export function canUserEditHierarchy(
 
 /**
  * Returns true if the employee is a root company-wide admin not bound to a subtree.
- * Upper leaders who report to another manager (e.g., SWBH -> BH, MPSR Head -> SWBH)
+ * Upper leaders who report to another manager (e.g., Regional Head -> Business Head)
  * stay strictly scoped to their own recursive downline tree.
  */
 export function isCompanyRootAdminUser(
@@ -158,7 +158,7 @@ export function getPositionBadgeClasses(
   if (label.includes("south west") || label.includes("swbh")) {
     return "bg-emerald-800 text-white border-emerald-900";
   }
-  if (label.includes("mpsr head") || label.includes("zonal") || label === "zh") {
+  if (label.includes("regional head") || label.includes("zonal") || label === "zh") {
     return "bg-emerald-900 text-white border-emerald-950";
   }
   const legacyRank = getDesignationRank(employee.designation);

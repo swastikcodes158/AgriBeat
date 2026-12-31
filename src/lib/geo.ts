@@ -1,11 +1,26 @@
 import { GPS_VERIFY_RADIUS_KM } from "@/lib/fieldConstants";
+import {
+  DEFAULT_GPS_MAX_ACCURACY_METERS,
+  normalizeGpsStatus,
+  type GpsVerificationStatus,
+} from "@/lib/gpsVerify";
 
 export interface GpsCaptureResult {
   lat: number | null;
   lng: number | null;
+  accuracyMeters: number | null;
   distanceKm: number | null;
   verified: boolean;
-  reason: "verified" | "outside_radius" | "no_village_coords" | "permission_denied" | "unavailable";
+  gpsStatus: GpsVerificationStatus;
+  reason:
+    | "verified"
+    | "outside_radius"
+    | "low_accuracy"
+    | "no_village_coords"
+    | "permission_denied"
+    | "timeout"
+    | "unavailable";
+  attempts: number;
 }
 
 function toRad(degrees: number): number {
@@ -34,79 +49,143 @@ export function haversineDistanceKm(
   return R * c;
 }
 
+function getCurrentPositionOnce(
+  options: PositionOptions
+): Promise<{ ok: true; position: GeolocationPosition } | { ok: false; error: GeolocationPositionError }> {
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ ok: true, position }),
+      (error) => resolve({ ok: false, error }),
+      options
+    );
+  });
+}
+
 /**
- * One-shot GPS capture on submit (does not poll or watch location).
- * Always resolves (never throws) so denied GPS still allows form submission
- * with `verified = false`.
+ * Reliable GPS capture with high-accuracy attempt followed by a balanced-accuracy
+ * fallback on timeout/unavailable errors. Always resolves (never throws) so field
+ * reps are never blocked offline or indoors.
  */
-export function captureAndVerifyGps(
+export async function captureAndVerifyGps(
   villageLat: number | null | undefined,
   villageLng: number | null | undefined,
   radiusKm: number = GPS_VERIFY_RADIUS_KM
 ): Promise<GpsCaptureResult> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) {
-      resolve({
-        lat: null,
-        lng: null,
-        distanceKm: null,
-        verified: false,
-        reason: "unavailable",
-      });
-      return;
-    }
+  if (typeof window === "undefined" || !("geolocation" in navigator)) {
+    return {
+      lat: null,
+      lng: null,
+      accuracyMeters: null,
+      distanceKm: null,
+      verified: false,
+      gpsStatus: "unverified",
+      reason: "unavailable",
+      attempts: 0,
+    };
+  }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = Number(position.coords.latitude.toFixed(6));
-        const lng = Number(position.coords.longitude.toFixed(6));
-
-        const hasVillageCoords =
-          typeof villageLat === "number" &&
-          typeof villageLng === "number" &&
-          !Number.isNaN(villageLat) &&
-          !Number.isNaN(villageLng) &&
-          (villageLat !== 0 || villageLng !== 0);
-
-        if (!hasVillageCoords) {
-          resolve({
-            lat,
-            lng,
-            distanceKm: null,
-            verified: false,
-            reason: "no_village_coords",
-          });
-          return;
-        }
-
-        const distanceKm = haversineDistanceKm(lat, lng, villageLat, villageLng);
-        const verified = distanceKm <= radiusKm;
-
-        resolve({
-          lat,
-          lng,
-          distanceKm: Number(distanceKm.toFixed(2)),
-          verified,
-          reason: verified ? "verified" : "outside_radius",
-        });
-      },
-      (error) => {
-        resolve({
-          lat: null,
-          lng: null,
-          distanceKm: null,
-          verified: false,
-          reason:
-            error.code === error.PERMISSION_DENIED
-              ? "permission_denied"
-              : "unavailable",
-        });
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 8000,
-        maximumAge: 30000,
-      }
-    );
+  let attempts = 1;
+  let result = await getCurrentPositionOnce({
+    enableHighAccuracy: true,
+    timeout: 7000,
+    maximumAge: 15000,
   });
+
+  // Fallback to balanced/network accuracy if first attempt timed out or failed (and wasn't denied)
+  if (
+    !result.ok &&
+    result.error.code !== result.error.PERMISSION_DENIED
+  ) {
+    attempts = 2;
+    result = await getCurrentPositionOnce({
+      enableHighAccuracy: false,
+      timeout: 10000,
+      maximumAge: 60000,
+    });
+  }
+
+  if (!result.ok) {
+    const code = result.error.code;
+    return {
+      lat: null,
+      lng: null,
+      accuracyMeters: null,
+      distanceKm: null,
+      verified: false,
+      gpsStatus: "unverified",
+      reason:
+        code === result.error.PERMISSION_DENIED
+          ? "permission_denied"
+          : code === result.error.TIMEOUT
+            ? "timeout"
+            : "unavailable",
+      attempts,
+    };
+  }
+
+  const lat = Number(result.position.coords.latitude.toFixed(6));
+  const lng = Number(result.position.coords.longitude.toFixed(6));
+  const accuracyMeters = Number.isFinite(result.position.coords.accuracy)
+    ? Math.round(result.position.coords.accuracy * 10) / 10
+    : null;
+
+  if (
+    accuracyMeters !== null &&
+    accuracyMeters > DEFAULT_GPS_MAX_ACCURACY_METERS
+  ) {
+    const hasVillageCoords =
+      typeof villageLat === "number" &&
+      typeof villageLng === "number" &&
+      !Number.isNaN(villageLat) &&
+      !Number.isNaN(villageLng) &&
+      (villageLat !== 0 || villageLng !== 0);
+    const dist = hasVillageCoords
+      ? Number(haversineDistanceKm(lat, lng, villageLat, villageLng).toFixed(2))
+      : null;
+
+    return {
+      lat,
+      lng,
+      accuracyMeters,
+      distanceKm: dist,
+      verified: false,
+      gpsStatus: normalizeGpsStatus("low_accuracy"),
+      reason: "low_accuracy",
+      attempts,
+    };
+  }
+
+  const hasVillageCoords =
+    typeof villageLat === "number" &&
+    typeof villageLng === "number" &&
+    !Number.isNaN(villageLat) &&
+    !Number.isNaN(villageLng) &&
+    (villageLat !== 0 || villageLng !== 0);
+
+  if (!hasVillageCoords) {
+    return {
+      lat,
+      lng,
+      accuracyMeters,
+      distanceKm: null,
+      verified: false,
+      gpsStatus: "unverified",
+      reason: "no_village_coords",
+      attempts,
+    };
+  }
+
+  const distanceKm = haversineDistanceKm(lat, lng, villageLat, villageLng);
+  const verified = distanceKm <= radiusKm;
+
+  return {
+    lat,
+    lng,
+    accuracyMeters,
+    distanceKm: Number(distanceKm.toFixed(2)),
+    verified,
+    gpsStatus: normalizeGpsStatus(verified ? "verified" : "out_of_range"),
+    reason: verified ? "verified" : "outside_radius",
+    attempts,
+  };
 }

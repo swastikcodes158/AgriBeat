@@ -80,7 +80,7 @@ BEGIN
   )
   VALUES (
     p_company_id,
-    coalesce(nullif(btrim(p_region), ''), 'MPSR'),
+    coalesce(nullif(btrim(p_region), ''), 'West Zone'),
     btrim(p_district),
     btrim(p_tehsil),
     btrim(p_tehsil),

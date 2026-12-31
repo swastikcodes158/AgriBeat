@@ -15,7 +15,7 @@ export interface CachedDirectory {
   empId: string;
   updatedAt: string;
   assignedVillages: VillageBeat[];
-  allMpsrVillages: VillageBeat[];
+  allRegionalVillages: VillageBeat[];
   farmers: Farmer[];
   retailers: Retailer[];
   formFieldsByActivity: Record<string, FormField[]>;
@@ -110,7 +110,7 @@ export function loadCachedDirectory(
       empId: parsed.empId,
       updatedAt: parsed.updatedAt ?? "",
       assignedVillages: parsed.assignedVillages ?? [],
-      allMpsrVillages: parsed.allMpsrVillages ?? [],
+      allRegionalVillages: parsed.allRegionalVillages ?? [],
       farmers: parsed.farmers ?? [],
       retailers: parsed.retailers ?? [],
       formFieldsByActivity: parsed.formFieldsByActivity ?? {},

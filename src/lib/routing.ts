@@ -5,7 +5,7 @@ import {
 } from "@/lib/constants";
 
 /**
- * Full MPSR Zonal Head / Admin rights (view & edit entire region).
+ * Full Regional / Zonal Head / Admin rights (view & edit entire region).
  */
 export function isZonalHeadDesignation(designation: string | null | undefined): boolean {
   if (!designation) return false;
@@ -23,12 +23,12 @@ export function isZonalHeadDesignation(designation: string | null | undefined): 
     normalized === "super admin" ||
     normalized.includes("zonal") ||
     normalized.includes("business head") ||
-    normalized.includes("mpsr head")
+    normalized.includes("regional head")
   );
 }
 
 /**
- * Roles allowed to open /admin: Zonal Head (full MPSR) and TBM / SO_SA (downline-scoped).
+ * Roles allowed to open /admin: Zonal Head (full region) and TBM / SO_SA (downline-scoped).
  */
 export function canAccessAdminDashboard(designation: string | null | undefined): boolean {
   if (isZonalHeadDesignation(designation)) return true;
@@ -48,7 +48,7 @@ export function isAdminDesignation(designation: string | null | undefined): bool
 /**
  * Route immediately on login / activation:
  * ONLY ZONAL_HEAD lands directly on /admin.
- * All other active designations (TBM, SO_SA, FS, FA, FA_TEMP) land on /field.
+ * All other active designations (TBM, SO_SA, FS, FA) land on /field.
  */
 export function getHomeRouteForEmployee(employee: Pick<Employee, "designation">): "/admin" | "/field" {
   return isZonalHeadDesignation(employee.designation) ? "/admin" : "/field";

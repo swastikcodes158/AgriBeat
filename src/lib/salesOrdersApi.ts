@@ -131,7 +131,7 @@ export function isTbmOrAbove(designation: string | null | undefined): boolean {
   return (
     d.includes("tbm") ||
     d.includes("zonal") ||
-    d.includes("mpsr head") ||
+    d.includes("regional head") ||
     d.includes("business head") ||
     d === "zh" ||
     d === "zm" ||

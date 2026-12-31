@@ -272,39 +272,28 @@ export function MyBeatTab({
                           {retailerCounts[village.id]} {t(lang, "retailersCount")}
                         </span>
                       )}
-                      {!potential.isLegacyOnly ? (
-                        <>
-                          {potential.cornKg > 0 && (
-                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
-                              {lang === "hi" ? "मक्का" : "Corn"}:{" "}
-                              {potential.cornKg.toLocaleString("en-IN")} kg
-                            </span>
-                          )}
-                          {potential.bajraKg > 0 && (
-                            <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
-                              {lang === "hi" ? "बाजरा" : "Bajra"}:{" "}
-                              {potential.bajraKg.toLocaleString("en-IN")} kg
-                            </span>
-                          )}
-                          {potential.othersKg > 0 && (
-                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                              {lang === "hi" ? "अन्य" : "Others"}:{" "}
-                              {potential.othersKg.toLocaleString("en-IN")} kg
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
-                            {t(lang, "rabiPotentialShort")}:{" "}
-                            {potential.legacyRabiKg.toLocaleString("en-IN")} kg
-                          </span>
+                      <>
+                        {potential.cornKg > 0 && (
                           <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200/70">
-                            {t(lang, "kharifPotentialShort")}:{" "}
-                            {potential.legacyKharifKg.toLocaleString("en-IN")} kg
+                            {lang === "hi" ? "मक्का" : "Corn"}:{" "}
+                            {potential.cornKg.toLocaleString("en-IN")} kg
                           </span>
-                        </>
-                      )}
+                        )}
+                        {potential.bajraKg > 0 && (
+                          <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/70">
+                            {lang === "hi" ? "बाजरा" : "Bajra"}:{" "}
+                            {potential.bajraKg.toLocaleString("en-IN")} kg
+                          </span>
+                        )}
+                        {potential.custom.map((c) => (
+                          <span
+                            key={c.key}
+                            className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                          >
+                            {c.label}: {c.kg.toLocaleString("en-IN")} kg
+                          </span>
+                        ))}
+                      </>
                       <span
                         className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           hasCoords

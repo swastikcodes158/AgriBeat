@@ -1,5 +1,5 @@
 -- ============================================================================
--- AgriBeat (MPSR) — Strict Supabase Row Level Security (RLS) Hardening
+-- AgriBeat (Multi-Tenant) — Strict Supabase Row Level Security (RLS) Hardening
 -- ============================================================================
 -- IMPORTANT ROLLOUT ORDER:
 --   1. Set server-only SESSION_SECRET and SUPABASE_SERVICE_ROLE_KEY in
@@ -70,7 +70,7 @@ CREATE POLICY "villages_beat_anon_read"
   ON public.villages_beat
   FOR SELECT
   TO anon
-  USING (region_name = 'MPSR');
+  USING (region_name IS NOT NULL);
 
 CREATE POLICY "form_fields_anon_read_active"
   ON public.form_fields

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertOctagon,
+  Calendar,
   ChevronRight,
   FlaskConical,
   MapPin,
@@ -39,6 +40,7 @@ interface DashboardTabProps {
   onStartSurveyInVillage: (villageId: string) => void;
   onOpenDrilldown: (category: DrilldownCategory) => void;
   onOpenComplaint?: () => void;
+  onOpenReadings?: () => void;
 }
 
 export function DashboardTab({
@@ -54,6 +56,7 @@ export function DashboardTab({
   onStartSurveyInVillage,
   onOpenDrilldown,
   onOpenComplaint,
+  onOpenReadings,
 }: DashboardTabProps) {
   const [metrics, setMetrics] = useState<EmployeeDashboardMetrics | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
@@ -124,19 +127,33 @@ export function DashboardTab({
           <span>{t(lang, "dashStartCta")}</span>
         </button>
 
-        {onOpenComplaint && (
-          <button
-            type="button"
-            onClick={onOpenComplaint}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-2 text-xs font-extrabold text-rose-900 transition hover:bg-rose-100 active:scale-[0.99]"
-          >
-            <AlertOctagon className="h-4 w-4 shrink-0 text-rose-700" />
-            <span>
-              {lang === "hi"
-                ? "उत्पाद शिकायत दर्ज करें (Product Complaint)"
-                : "Report Product Complaint"}
-            </span>
-          </button>
+        {(onOpenComplaint || onOpenReadings) && (
+          <div className="grid grid-cols-2 gap-2">
+            {onOpenReadings && (
+              <button
+                type="button"
+                onClick={onOpenReadings}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-2.5 py-2 text-[11px] font-extrabold text-emerald-900 transition hover:bg-emerald-100 active:scale-[0.99]"
+              >
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                <span className="truncate">
+                  {lang === "hi" ? "मेरी रीडिंग / लॉग" : "My Readings & Log"}
+                </span>
+              </button>
+            )}
+            {onOpenComplaint && (
+              <button
+                type="button"
+                onClick={onOpenComplaint}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/90 px-2.5 py-2 text-[11px] font-extrabold text-rose-900 transition hover:bg-rose-100 active:scale-[0.99]"
+              >
+                <AlertOctagon className="h-3.5 w-3.5 shrink-0 text-rose-700" />
+                <span className="truncate">
+                  {lang === "hi" ? "उत्पाद शिकायत" : "Product Complaint"}
+                </span>
+              </button>
+            )}
+          </div>
         )}
       </div>
 

@@ -6,7 +6,7 @@ import {
 import { fetchAdminDataset } from "@/lib/adminApi";
 import type { DateFilter } from "@/lib/adminConstants";
 import { getVillageTehsil } from "@/lib/fieldApi";
-import { formatDate, formatEmploymentType } from "@/lib/routing";
+import { formatDate } from "@/lib/routing";
 import type { Employee, Json } from "@/types/database";
 
 export type ExcelExportScope = "all" | "filtered";
@@ -474,7 +474,7 @@ export async function exportCorporateExcelReport(
         emp.designation,
         emp.territory_name ?? emp.region_name ?? "",
         mgr?.name ?? "",
-        formatEmploymentType(emp.employment_type),
+        "Permanent",
         emp.access_status,
         assignedCounts.get(emp.id) ?? 0,
         stats.total,
